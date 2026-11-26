@@ -1,0 +1,10 @@
+# macOS
+.DS_Store
+
+# SwiftPM build output
+.build/
+dist/
+
+# Editor
+*.xcuserstate
+*.xcworkspace

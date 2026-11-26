@@ -1,0 +1,28 @@
+{
+  "id": "catppuccin-frappe",
+  "name": "Catppuccin Frappé",
+  "appearance": "dark",
+  "tokens": {
+    "bg": "#303446",
+    "bgElevated": "#292c3c",
+    "sidebar": "#292c3c",
+    "surface": "#414559",
+    "surfaceRaised": "#626880",
+    "hover": "#51576d",
+    "selection": "#949cbb40",
+    "border": "#737994",
+    "borderActive": "#08b9a1",
+    "textPrimary": "#c6d0f5",
+    "textSecondary": "#a5adce",
+    "textMuted": "#838ba7",
+    "accent": "#08b9a1",
+    "accentSecondary": "#a6d189",
+    "destructive": "#e78284",
+    "success": "#a6d189",
+    "warning": "#e5c890",
+    "info": "#81c8be",
+    "link": "#8caaee",
+    "searchHighlight": "#e5c89040",
+    "focusRing": "#08b9a1"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "rose-pine-moon",
+  "name": "Rosé Pine Moon",
+  "appearance": "dark",
+  "tokens": {
+    "bg": "#232136",
+    "bgElevated": "#2a273f",
+    "sidebar": "#2a273f",
+    "surface": "#2a273f",
+    "surfaceRaised": "#393552",
+    "hover": "#393552",
+    "selection": "#44415a",
+    "border": "#56526e",
+    "borderActive": "#c4a7e7",
+    "textPrimary": "#e0def4",
+    "textSecondary": "#908caa",
+    "textMuted": "#6e6a86",
+    "accent": "#c4a7e7",
+    "accentSecondary": "#ea9a97",
+    "destructive": "#eb6f92",
+    "success": "#3e8fb0",
+    "warning": "#f6c177",
+    "info": "#9ccfd8",
+    "link": "#9ccfd8",
+    "searchHighlight": "#f6c17740",
+    "focusRing": "#c4a7e7"
+  }
+}
