@@ -46,10 +46,13 @@ enum AppIconVariant: String, CaseIterable, Identifiable {
     }
 
     func imageURL() -> URL? {
-        let candidates = [
-            URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Assets/\(fileName)"),
-            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Diver/Assets/\(fileName)")
-        ]
+        var candidates: [URL] = []
+        if let resourceURL = Bundle.main.resourceURL {
+            candidates.append(resourceURL.appendingPathComponent("Assets/\(fileName)"))
+            candidates.append(resourceURL.appendingPathComponent(fileName))
+        }
+        candidates.append(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Assets/\(fileName)"))
+        candidates.append(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Diver/Assets/\(fileName)"))
         return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 

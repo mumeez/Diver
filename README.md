@@ -66,11 +66,20 @@ macOS Finder hasn't meaningfully evolved in years, and most third-party replacem
 
 ## Installing & Running the Alpha
 
-### Requirements
+### Option 1: Download Prebuilt `Diver.app` (Apple Silicon · No Xcode Needed)
+1. Grab **`Diver-v0.2.0-alpha-macOS-arm64.zip`** from the [**Latest Alpha Release**](https://github.com/mumeez/Diver/releases/tag/v0.2.0-alpha).
+2. Unzip and drag **`Diver.app`** into `/Applications`.
+3. Since this alpha build is ad-hoc signed (not yet Apple-notarized), clear the quarantine attribute once before opening:
+   ```bash
+   xattr -cr /Applications/Diver.app
+   ```
+4. Launch **Diver** from Spotlight, Raycast, or `/Applications`!
+
+### Option 2: Build & Run from Source
+
+#### Requirements
 - **macOS 14.0 (Sonoma) or newer**
 - **Xcode** or **Xcode Command Line Tools** (`xcode-select --install`)
-
-### Build & Run from Source
 
 ```bash
 git clone https://github.com/mumeez/Diver.git
@@ -83,11 +92,11 @@ swift run
 > SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk swift run
 > ```
 
-### Release Build (Faster Performance)
+### Build Standalone `Diver.app` Yourself
 ```bash
-swift build -c release
-.build/release/Diver
+./Scripts/build-app.sh
 ```
+This builds a release binary, bundles `dist/Diver.app` with all icons, and outputs a distributable zip in `dist/`.
 
 ---
 
