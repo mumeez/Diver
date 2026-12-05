@@ -1,10 +1,9 @@
-# macOS
 .DS_Store
-
-# SwiftPM build output
-.build/
-dist/
-
-# Editor
+/.build
+/Packages
+xcuserdata/
+DerivedData/
+.swiftpm/configuration/registries.json
+.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+.netrc
 *.xcuserstate
-*.xcworkspace

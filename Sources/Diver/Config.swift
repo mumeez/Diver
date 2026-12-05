@@ -1,0 +1,186 @@
+import Foundation
+
+struct DiverConfig {
+    var themeID: String = DiverTheme.eldritch.id
+    var iconStyleKey: String = "tinted"
+    var iconSize: CGFloat = 52
+    var appIconKey: String = AppIconVariant.swanOcean.rawValue
+    var layoutModeKey: String = "dwindle"
+    var defaultViewModeKey: String = "grid"
+    var startupSpaces: Int = 1
+    var startupPath: String = "~"
+    var windowOpacity: Double = 1.0
+    var showSidebar: Bool = true
+    var showHiddenFiles: Bool = false
+    var showPreview: Bool = true
+    var showThumbnails: Bool = true
+    var sortKey: String = "name"
+    var sortAscending: Bool = true
+    var terminalApp: String = "Ghostty"
+    var pinnedPaths: [String] = []
+
+    static var configURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config/diver/config")
+    }
+
+    static func load() -> DiverConfig {
+        var config = DiverConfig()
+        let url = configURL
+        guard let content = try? String(contentsOf: url, encoding: .utf8) else {
+            config.save()
+            return config
+        }
+
+        for rawLine in content.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
+            guard let eqIdx = line.firstIndex(of: "=") else { continue }
+            let key = line[..<eqIdx].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: eqIdx)...].trimmingCharacters(in: .whitespaces)
+
+            switch key {
+            case "theme":
+                config.themeID = value
+            case "icon-style":
+                config.iconStyleKey = value.lowercased()
+            case "icon-size":
+                if let size = Double(value) {
+                    config.iconSize = CGFloat(min(max(size, 32), 84))
+                }
+            case "app-icon":
+                config.appIconKey = value.lowercased()
+            case "layout-mode":
+                config.layoutModeKey = value.lowercased()
+            case "default-view-mode":
+                config.defaultViewModeKey = value.lowercased()
+            case "startup-spaces":
+                if let count = Int(value) {
+                    config.startupSpaces = min(max(count, 1), 4)
+                }
+            case "startup-path":
+                if !value.isEmpty { config.startupPath = value }
+            case "window-opacity":
+                if let opacity = Double(value) {
+                    config.windowOpacity = min(max(opacity, 0.78), 1.0)
+                }
+            case "show-sidebar":
+                config.showSidebar = parseBool(value, default: true)
+            case "show-hidden":
+                config.showHiddenFiles = parseBool(value, default: false)
+            case "show-preview":
+                config.showPreview = parseBool(value, default: true)
+            case "show-thumbnails":
+                config.showThumbnails = parseBool(value, default: true)
+            case "sort-by":
+                config.sortKey = value.lowercased()
+            case "sort-ascending":
+                config.sortAscending = parseBool(value, default: true)
+            case "terminal":
+                if !value.isEmpty { config.terminalApp = value }
+            case "pinned":
+                if !value.isEmpty { config.pinnedPaths.append(value) }
+            default:
+                break
+            }
+        }
+        return config
+    }
+
+    func save() {
+        let url = Self.configURL
+        let dir = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        var lines: [String] = [
+            "# Diver configuration (~/.config/diver/config)",
+            "# Ghostty-style key = value settings — press Cmd+Shift+, in Diver to hot-reload",
+            "",
+            "theme = \(themeID)",
+            "app-icon = \(appIconKey)",
+            "icon-style = \(iconStyleKey)",
+            "icon-size = \(Int(iconSize.rounded()))",
+            "window-opacity = \(String(format: "%.2f", windowOpacity))",
+            "layout-mode = \(layoutModeKey)",
+            "default-view-mode = \(defaultViewModeKey)",
+            "startup-spaces = \(startupSpaces)",
+            "startup-path = \(startupPath)",
+            "show-sidebar = \(showSidebar)",
+            "show-hidden = \(showHiddenFiles)",
+            "show-preview = \(showPreview)",
+            "show-thumbnails = \(showThumbnails)",
+            "sort-by = \(sortKey)",
+            "sort-ascending = \(sortAscending)",
+            "terminal = \(terminalApp)"
+        ]
+
+        if !pinnedPaths.isEmpty {
+            lines.append("")
+            lines.append("# Pinned sidebar folders")
+            for path in pinnedPaths {
+                lines.append("pinned = \(path)")
+            }
+        }
+
+        let output = lines.joined(separator: "\n") + "\n"
+        try? output.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    private static func parseBool(_ value: String, default fallback: Bool) -> Bool {
+        switch value.lowercased() {
+        case "true", "yes", "1", "on": return true
+        case "false", "no", "0", "off": return false
+        default: return fallback
+        }
+    }
+
+    static func iconStyle(from key: String) -> IconStyle {
+        switch key.lowercased() {
+        case "tinted", "theme tinted": return .tinted
+        case "neon", "neon outline": return .neon
+        case "minimal", "minimal mono": return .minimal
+        case "native", "macos native": return .native
+        default: return .tinted
+        }
+    }
+
+    static func key(for style: IconStyle) -> String {
+        switch style {
+        case .tinted: return "tinted"
+        case .neon: return "neon"
+        case .minimal: return "minimal"
+        case .native: return "native"
+        }
+    }
+
+    static func layoutMode(from key: String) -> LayoutMode {
+        switch key.lowercased() {
+        case "scroll": return .scroll
+        case "float": return .float
+        default: return .tile
+        }
+    }
+
+    static func viewMode(from key: String) -> ViewMode {
+        key.lowercased() == "list" ? .list : .grid
+    }
+
+    static func sortOrder(from key: String) -> SortOrder {
+        switch key.lowercased() {
+        case "date", "modified": return .dateModified
+        case "size": return .size
+        case "kind", "type": return .kind
+        default: return .name
+        }
+    }
+
+    static func resolvedURL(from path: String) -> URL {
+        let expanded = (path as NSString).expandingTildeInPath
+        let url = URL(fileURLWithPath: expanded)
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+            return url
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+    }
+}

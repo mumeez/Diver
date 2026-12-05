@@ -1,153 +1,167 @@
-# Diver
+<p align="center">
+  <img src="Assets/DiverIcon.png" width="140" alt="Diver App Icon" />
+</p>
 
-A Nautilus-inspired file manager for macOS, built with native SwiftUI and AppKit. Diver is an early alpha for macOS 26+.
+<h1 align="center">Diver</h1>
 
-![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
-![macOS](https://img.shields.io/badge/macOS-26%2B-blue.svg)
-![Status](https://img.shields.io/badge/Status-Alpha%200.1.0-orange.svg)
+<p align="center">
+  <strong>A fast, native macOS file manager with Hyprland Dwindle / Niri Scroll / Float tiling, inline media preview, and Ghostty-style craft.</strong>
+</p>
 
-## Overview
+<p align="center">
+  <img src="https://img.shields.io/badge/status-v0.2.0--alpha-37F499?style=flat-square&labelColor=171928" alt="Alpha Status" />
+  <img src="https://img.shields.io/badge/platform-macOS%2014%2B-04D1F9?style=flat-square&labelColor=171928" alt="macOS 14+" />
+  <img src="https://img.shields.io/badge/swift-5.9%2B-orange?style=flat-square&labelColor=171928" alt="Swift 5.9+" />
+  <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square&labelColor=171928" alt="MIT License" />
+</p>
 
-Diver is a two-pane file browser with Quick Look, file operations, and a token-based theme engine. It is distributed as a Swift Package that builds a runnable `.app` bundle without Xcode.
+---
 
-> **Warning:** Diver is early-stage, unsandboxed software. It reads, moves, copies, and deletes files with your user privileges. Test it with disposable folders first (see [Safe testing](#safe-testing)).
+## Why I Built Diver
 
-## Status
+macOS Finder hasn't meaningfully evolved in years, and most third-party replacements feel like bloated legacy clones. Meanwhile, modern Linux desktop tools — **GNOME Nautilus**, **Hyprland**, **Niri**, **TUIOS**, **Ghostty**, and **Rex** — proved that daily tools can be fast, keyboard-first, beautifully themed, and genuinely fun to use.
 
-Alpha 0.1.0:
+**Diver** brings that philosophy to macOS as a **100% native Swift / SwiftUI + AppKit** file manager:
+- **Zero Electron, zero web views** — instant startup and native macOS performance.
+- **Built-in workspace tiling** — split folders in a true **Hyprland Dwindle** spiral, slide through a **Niri-style Scroll** strip, or arrange **Floating** panes.
+- **Crafted to match your setup** — 17 built-in dark & light themes, 4 selectable app icons, translucent window opacity, and a clean `~/.config/diver/config` file you can hot-reload live.
 
-- `Scripts/test.sh` passes 18 Swift Testing tests.
-- `Scripts/build-app.sh` builds `dist/Diver.app`.
-- A smoke launch of the built app succeeds.
+> **Note:** Diver is currently in **Alpha (`v0.2.0-alpha`)**. Core navigation, tiling, media preview, and file operations work great for daily testing, and feedback / feature requests are very welcome!
 
-Implemented so far:
+---
 
-- SwiftUI app shell with sidebar, toolbar, breadcrumbs, grid/list views, status bar
-- Two-pane split view with cross-pane drag (move by default, Cmd to copy)
-- Native Quick Look, file operations (copy/move/trash/new folder), hidden-file toggle, sorting, filtering
-- Token-based theme engine with six bundled palettes and a theme switcher
-- Scuba-diver-head app icon with the white margin removed and a transparent background; see [ASSETS.md](ASSETS.md) for provenance and licensing
-- App-level Navigate, View, and File menus with shortcuts for back/forward/up/home/location/filter, Cmd+1/2, Cmd+Shift+., Cmd+R, Cmd+Option+S, Cmd+Option+Left/Right, Cmd+Shift+N, duplicate, trash, Quick Look, select all, copy/cut/paste, and standard Cmd+W
-- Rename via F2/Return: Return is handled in the file pane; SwiftUI cannot bind F2, so the menu uses Cmd+Option+R
+## Features
 
-Notable fixes:
+### Window & Space Management
+- **Dwindle Mode:** True Hyprland-style spiral BSP auto-tiling (`H → V → H → V`) with draggable split handles and `⌘J` split-direction toggling.
+- **Scroll Mode:** Niri-style horizontal strip that auto-scrolls to your focused space, with `⌘-` / `⌘=` column width controls.
+- **Float Mode:** Free-floating draggable and resizable spaces with click-to-front z-ordering.
+- **Zoom Active Space (`⌘⇧↩`):** Temporarily maximize any tiled space to 100%, then restore your exact split tree.
+- **Configurable Startup Spaces:** Open 1, 2, 3, or 4 spaces automatically on launch.
 
-- Hidden-files toggle mirrors state on `WorkspaceController`, applies to both panes, and refreshes immediately.
-- `BrowserSession` forwards `DirectoryStore` changes, so folder/filter/hidden updates render on first click.
-- Catppuccin `accent`/`borderActive`/`focusRing` are teal `#08b9a1` with secondary green `#a6d189`; Dracula uses green `#50fa7b` for all three.
+### Preview, Thumbnails & QuickLook
+- **Inline Preview Inspector (`⌘⇧P`):**
+  - **Images:** Full-aspect preview with pixel dimensions and metadata.
+  - **Video Playback:** Highlight any `.mp4`, `.mov`, `.m4v`, `.mkv`, `.avi`, or `.webm` to play, pause, and scrub right inside the preview pane via native `AVKit`.
+  - **PDFs & Code/Text:** First-page PDF preview with page count, plus monospaced code/config snippets.
+- **Real Grid Thumbnails:** Async `QLThumbnailGenerator` thumbnails for images, videos, and PDFs.
+- **Native QuickLook (`Space`):** Instant macOS QuickLook modal synced to your selection.
 
-Still unimplemented: real tabs, new window, reopen, undo/redo, global search, AppKit-backed views, horizontal split, and system themes persistence. File I/O is currently synchronous on the main actor.
+### Daily-Driver File Operations
+- **Context Menus & Shortcuts:** New Folder (`⌘⇧N`), Inline Rename, Duplicate (`⌘D`), Copy / Cut / Paste (`⌘C` / `⌘X` / `⌘V`) across spaces, Move to Trash (`⌘⌫`), Copy Path, Pin Folder to Sidebar, Reveal in Finder, and Open in Terminal (`⌘⇧T` — supports Ghostty, Rex, Kitty, WezTerm, iTerm, Terminal).
+- **Hidden Files Toggle:** `⌘⇧.` or the toolbar eye button (persisted to config).
+- **Multi-Select & Keyboard Navigation:** `Click`, `⌘+Click`, `⇧+Click`, `⌘A`, Arrow keys, `Return` to open, `Backspace` / `⌘↑` to parent folder.
+- **Live Directory Watching:** Automatically refreshes panes when external apps create, rename, or delete files.
+- **Command Palette & Fuzzy Jump (`⌘K`):** Jump to subfolders, recent/pinned directories, switch themes, or run any action from one fast overlay.
 
-## Requirements
+### Themes, Icons & Ghostty-Style Config
+- **17 Built-In Themes:**
+  - *Dark (12):* Eldritch, Abyssal Diver, Catppuccin Mocha, Dracula, Rosé Pine, Tokyo Night, Kanagawa Wave, Gruvbox Dark, Nord, Everforest Dark, Oxocarbon, Vesper.
+  - *Light (5):* Catppuccin Latte, Rosé Pine Dawn, Tokyo Night Day, Gruvbox Light, Abyssal Daylight.
+- **4 Selectable App Icons** (switchable live in **Settings → App Icon**):
+  - Swan Dive · Ocean, Swan Dive · Eldritch, Scuba Helmet · Coral, Scuba Helmet · Abyssal.
+- **Ghostty-Style Config (`~/.config/diver/config`):** Human-readable `key = value` config with live hot-reload (`⌘⇧,`) and a full GUI **Settings** panel (`⌘,`).
 
-- macOS 26 or later
-- Apple Command Line Tools with the macOS 26.5 SDK installed at `/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`
-- Swift 6.2 toolchain (included with the Command Line Tools)
+---
 
-Xcode is not required. The scripts pin `SDKROOT` to the macOS 26.5 SDK because the macOS 27 SDK reimplements SwiftUI `@State` as a macro whose plugin ships only with Xcode.
+## Installing & Running the Alpha
 
-## Build and run
+### Requirements
+- **macOS 14.0 (Sonoma) or newer**
+- **Xcode** or **Xcode Command Line Tools** (`xcode-select --install`)
 
-Clone the repository, then run the following from its root:
+### Build & Run from Source
 
-```sh
-# Tests (Swift Testing)
-Scripts/test.sh
-
-# Runnable release app bundle
-Scripts/build-app.sh
-open dist/Diver.app
+```bash
+git clone https://github.com/mumeez/Diver.git
+cd Diver
+swift run
 ```
 
-Both scripts pin the SDK automatically. For direct `swift` commands, export it yourself:
+> **macOS 27 / Command Line Tools Note:** If you are building with standalone Command Line Tools (without full Xcode) and see a `SwiftUIMacros` error on `MacOSX27.sdk`, point `SDKROOT` to the bundled `MacOSX26.5.sdk`:
+> ```bash
+> SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk swift run
+> ```
 
-```sh
-export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
-
-swift build          # debug executable
-swift run Diver      # launch from source
+### Release Build (Faster Performance)
+```bash
+swift build -c release
+.build/release/Diver
 ```
 
-Use `Scripts/test.sh` rather than raw `swift test`: it explicitly loads the CLT `TestingMacros` plugin, which the plain command does not. If you switch SDK versions, run `rm -rf .build` once before rebuilding.
+---
 
-## Usage
+## Keybinds
 
-Launch `dist/Diver.app`. Press Cmd+L to enter a location, Cmd+1/Cmd+2 to switch between grid and list views, and drag files between panes to move them (hold Cmd to copy). Rename with Return or F2; the File menu also offers Cmd+Option+R because SwiftUI cannot bind F2.
-
-### Safe testing
-
-Use a disposable folder first because Diver is still early-stage and unsandboxed:
-
-```sh
-mkdir -p ~/Diver-Test
-touch ~/Diver-Test/{a.txt,b.txt,c.md}
-open dist/Diver.app
-```
-
-In Diver, press Cmd+L and paste `~/Diver-Test`. Test navigation, selection, rename, duplicate, split view, drag between panes, Quick Look, copy/cut/paste, and Trash there. Avoid important folders (Documents, Desktop, iCloud Drive, or synced work folders) until you trust the build.
-
-## Configuration
-
-- `SDKROOT` — overrides the SDK used by `swift build` and `swift test`. The scripts set it to the installed macOS 26.5 SDK when unset.
-- `Sources/DiverCore/Themes/*.json` — six bundled palettes. Edit or add a JSON file to change the available themes; views read semantic tokens through `\.diverTheme`.
-- `Info.plist` — bundle metadata, minimum system version (26.0), icon name, and a folder document type for future default-handler registration.
-
-Regenerate the app icon with:
-
-```sh
-Scripts/make-icon.sh                       # uses Resources/AppIcon-source.png
-Scripts/make-icon.sh path/to/other-image   # accepts another image, including WebP
-```
-
-`Scripts/prepare-icon.swift` crops the white margin and makes the background transparent before `sips` and `iconutil` generate the icon sizes. The script writes `Resources/AppIcon.icns` and a 256px `Resources/AppIcon-preview.png`; `Scripts/build-app.sh` copies the `.icns` into the bundle. See [ASSETS.md](ASSETS.md) for artwork provenance and licensing.
-
-## Layout
-
-| Path | Purpose |
+| Shortcut | Action |
 |---|---|
-| `Sources/DiverCore/` | Models, theme engine, directory/session stores, file operations, places |
-| `Sources/DiverCore/Themes/` | Six bundled theme JSON files (canonical palette values) |
-| `Sources/Diver/` | SwiftUI app and views |
-| `Sources/Diver/WorkspaceController.swift` | Coordinates panes and window-level state |
-| `Sources/Diver/DiverCommands.swift` | App-level menus and keyboard shortcuts |
-| `Tests/DiverTests/` | Swift Testing suites for themes, palettes, and file operations |
-| `Tests/DiverTests/FileOperationsTests.swift` | Rename, duplicate, and collision-safety tests |
-| `Resources/AppIcon.icns` | App icon bundle copied into `dist/Diver.app` |
-| `Resources/AppIcon-source.png` | User-provided scuba-diver-head artwork used as the icon source; see [ASSETS.md](ASSETS.md) |
-| `Resources/AppIcon-preview.png` | 256px preview of the current icon |
-| `Info.plist` | Bundle metadata, app icon, minimum macOS version, and folder document type |
-| `Package.swift` | Swift package manifest (Swift 6.2, macOS 26+) |
-| `Scripts/build-app.sh` | Assembles `dist/Diver.app` |
-| `Scripts/test.sh` | Runs Swift Testing with the CLT `TestingMacros` plugin |
-| `Scripts/make-icon.swift` | Legacy generated-mascot icon source; not used by `make-icon.sh` |
-| `Scripts/prepare-icon.swift` | Crops the white margin and makes the icon background transparent |
-| `Scripts/make-icon.sh` | Prepares the artwork and converts it into `AppIcon.icns` using `sips` and `iconutil` |
-| `ASSETS.md` | Provenance and licensing notes for the app icon artwork |
-| `LICENSE` | MIT license for the source code |
+| `⌘K` | Command Palette & Fuzzy Jump |
+| `⌘,` | Open Settings |
+| `⌘⇧,` | Hot-Reload `~/.config/diver/config` |
+| `⌘\` | Add Space |
+| `⌘J` | Toggle Split Direction (Dwindle) |
+| `⌘⇧↩` | Zoom / Unzoom Active Space |
+| `⌘⇧M` | Cycle Dwindle / Scroll / Float |
+| `⌘-` / `⌘=` | Narrow / Widen Column (Scroll Mode) |
+| `⌘W` | Close Active Space |
+| `⌘⇧[` / `⌘⇧]` | Previous / Next Space |
+| `⌘[` / `⌘]` | Back / Forward |
+| `⌘↑` or `⌫` | Enclosing Folder |
+| `⌘L` | Edit Path Bar |
+| `⌘B` | Toggle Places Sidebar |
+| `⌘⇧P` | Toggle Preview Inspector |
+| `⌘⇧.` | Toggle Hidden Files (Dotfiles) |
+| `Space` | Native QuickLook Preview |
+| `⌘⇧N` | New Folder |
+| `⌘⇧T` | Open in Preferred Terminal |
 
-## Architecture notes
+---
 
-- Views consume semantic theme tokens through `\.diverTheme`; no hardcoded UI colors.
-- `DirectoryStore` and `BrowserSession` are `@MainActor` `ObservableObject`s; directory enumeration runs off the main actor, and a load generation guard prevents stale results from overwriting newer ones.
-- `FileOperations` never silently overwrites: rename and duplicate are collision-safe (` copy`, ` copy 2`, …) and reject invalid names.
-- Views observe toasts through the `FileOperations` environment object.
-- File views currently use SwiftUI `LazyVGrid` / `List`. A future performance target is AppKit-backed `NSCollectionView` / `NSTableView`; swap in via `NSViewRepresentable` when profiling demands it.
-- Split view panes are independent `BrowserSession`s. Cross-pane drag uses SwiftUI `Transferable` URLs; Cmd-drag copies, plain drag moves.
-- One-click navigation works because `BrowserSession` forwards `DirectoryStore` observation to its own observers; folder/filter/hidden changes render without a second click.
-- Hidden-files state is global: `WorkspaceController` mirrors the toggle and applies it to both panes.
-- Default folder-handler registration (`duti`) is not implemented yet.
+## Configuration (`~/.config/diver/config`)
 
-## Troubleshooting
+Diver automatically generates `~/.config/diver/config` on first launch. Edit it in your favorite editor and press **`⌘⇧,`** to reload live:
 
-- **`swift test` cannot find `TestingMacros`** — use `Scripts/test.sh`, which loads the CLT plugin explicitly.
-- **Build errors after changing SDKs** — run `rm -rf .build` once, then rebuild.
-- **Scripts report "permission denied"** — run `chmod +x Scripts/*.sh`.
-- **The app does not launch** — confirm you opened `dist/Diver.app` built by `Scripts/build-app.sh`, and that you are running macOS 26 or later.
+```ini
+theme = eldritch
+app-icon = swan-ocean
+icon-style = tinted
+icon-size = 52
+window-opacity = 1.00
+layout-mode = dwindle
+default-view-mode = grid
+startup-spaces = 1
+startup-path = ~
+show-sidebar = true
+show-hidden = false
+show-preview = true
+show-thumbnails = true
+sort-by = name
+sort-ascending = true
+terminal = Ghostty
+```
 
-## Contributing
+---
 
-Issues and pull requests are welcome. Before opening a PR, run `Scripts/test.sh` and `Scripts/build-app.sh`. See [ASSETS.md](ASSETS.md) before modifying or redistributing the icon artwork.
+## Requesting Features & Reporting Bugs
+
+Since Diver is in **Alpha**, your feedback directly shapes what gets built next!
+- **Found a bug?** Open a [**Bug Report**](https://github.com/mumeez/Diver/issues/new?template=bug_report.yml).
+- **Want a feature or theme?** Open a [**Feature Request**](https://github.com/mumeez/Diver/issues/new?template=feature_request.yml).
+- **Track progress:** Check the [**Issues**](https://github.com/mumeez/Diver/issues) tab to see what's planned and upvote ideas with a 👍.
+
+---
+
+## Roadmap
+
+- [ ] Standalone signed `.app` bundle & Homebrew Cask (`brew install --cask diver`)
+- [ ] Named Workspaces / Tabs (`1`–`9`) with independent Dwindle trees
+- [ ] Session save & restore (`restore-session = true`)
+- [ ] CLI launcher (`diver .` / `diver ~/Downloads`)
+- [ ] Custom keybind remapping in `~/.config/diver/config`
+- [ ] Git status badges & undo/redo for file operations
+
+---
 
 ## License
 
-The project source code is licensed under the MIT License; see [LICENSE](LICENSE). The MIT license does not cover the app icon artwork. Its provenance and reuse terms are documented in [ASSETS.md](ASSETS.md).
+MIT © [mumeez](https://github.com/mumeez)

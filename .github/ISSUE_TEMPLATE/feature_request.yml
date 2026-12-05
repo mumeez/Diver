@@ -1,0 +1,33 @@
+name: Feature or Theme Request
+description: Suggest a new feature, workflow improvement, or color theme for Diver
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Have an idea to make Diver better? Tell us what you'd like to see!
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Window Management / Tiling
+        - File Operations & Navigation
+        - Preview / QuickLook / Media
+        - Theme / Icon / UI Polish
+        - Config & Keybinds
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe your idea
+      description: What should it do, and why would it improve your workflow?
+    validations:
+      required: true
+  - type: textarea
+    id: inspiration
+    attributes:
+      label: Inspiration (optional)
+      description: Mention any app (Ghostty, Hyprland, Niri, Nautilus, Yazi, Rex, etc.) that does this well.
