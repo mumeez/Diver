@@ -7,7 +7,7 @@
 
 ## Tech Stack & Build
 - **Language / Frameworks:** Native Swift 5.9+, SwiftUI + AppKit (`@Observable`, macOS 14+).
-- **Build & Run:** `swift run` from the project root (`~/Diver`).
+- **Build & Run:** `swift run` from the project root (`~/Projects/Diver`).
 - **Files:**
   - `Package.swift`
   - `Sources/Diver/Themes.swift` (Color themes + file icon styles)

@@ -392,7 +392,7 @@ struct SettingsView: View {
 
     private var appIconTab: some View {
         VStack(alignment: .leading, spacing: 18) {
-            header("App Icon", subtitle: "Pick your Diver Dock icon — updates immediately and persists to config.")
+            header("App Icon", subtitle: "Pick your Diver app icon — updates Dock & Applications immediately and persists to config.")
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                 ForEach(AppIconVariant.allCases) { variant in

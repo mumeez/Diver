@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Assets/DiverIcon.png" width="140" alt="Diver App Icon" />
+  <img src="Assets/DiverIcon-MaskDark.png" width="140" alt="Diver App Icon" />
 </p>
 
 <h1 align="center">Diver</h1>
@@ -9,24 +9,42 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-v0.2.0--alpha-37F499?style=flat-square&labelColor=171928" alt="Alpha Status" />
+  <img src="https://img.shields.io/badge/status-v0.2.1--alpha-37F499?style=flat-square&labelColor=171928" alt="Alpha Status" />
   <img src="https://img.shields.io/badge/platform-macOS%2014%2B-04D1F9?style=flat-square&labelColor=171928" alt="macOS 14+" />
   <img src="https://img.shields.io/badge/swift-5.9%2B-orange?style=flat-square&labelColor=171928" alt="Swift 5.9+" />
+  <img src="https://img.shields.io/badge/built%20with-Gemini%20Neon-A855F7?style=flat-square&labelColor=171928" alt="Built with Gemini Neon" />
   <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square&labelColor=171928" alt="MIT License" />
 </p>
 
 ---
 
-## Why I Built Diver
+## Screenshots
 
-macOS Finder hasn't meaningfully evolved in years, and most third-party replacements feel like bloated legacy clones. Meanwhile, modern Linux desktop tools — **GNOME Nautilus**, **Hyprland**, **Niri**, **TUIOS**, **Ghostty**, and **Rex** — proved that daily tools can be fast, keyboard-first, beautifully themed, and genuinely fun to use.
+<p align="center">
+  <img src="Assets/Screenshots/diver-dwindle-eldritch.png" alt="Diver in Dwindle tiling mode with the Eldritch theme" width="100%" />
+  <br />
+  <em>Dwindle BSP auto-tiling with the Eldritch theme</em>
+</p>
+
+<p align="center">
+  <img src="Assets/Screenshots/diver-float-rose-pine.png" alt="Diver in Float mode with the Rosé Pine theme" width="100%" />
+  <br />
+  <em>Float mode with overlapping spaces and the Rosé Pine theme</em>
+</p>
+
+---
+
+## Why Diver?
+
+macOS Finder hasn't meaningfully evolved in years, and most third-party replacements feel like bloated legacy clones. Meanwhile, modern desktop tools — **GNOME Nautilus**, **Hyprland**, **Niri**, **TUIOS**, **Ghostty**, and **Rex** — proved that daily tools can be fast, keyboard-first, beautifully themed, and genuinely fun to use.
 
 **Diver** brings that philosophy to macOS as a **100% native Swift / SwiftUI + AppKit** file manager:
+
 - **Zero Electron, zero web views** — instant startup and native macOS performance.
 - **Built-in workspace tiling** — split folders in a true **Hyprland Dwindle** spiral, slide through a **Niri-style Scroll** strip, or arrange **Floating** panes.
-- **Crafted to match your setup** — 17 built-in dark & light themes, 4 selectable app icons, translucent window opacity, and a clean `~/.config/diver/config` file you can hot-reload live.
+- **Crafted to match your setup** — 17 built-in dark & light themes, 6 text-free app icons that sync across your Dock and `/Applications`, translucent window opacity, and a clean `~/.config/diver/config` file you can hot-reload live.
 
-> **Note:** Diver is currently in **Alpha (`v0.2.0-alpha`)**. Core navigation, tiling, media preview, and file operations work great for daily testing, and feedback / feature requests are very welcome!
+> **Note:** Diver is currently in **Alpha (`v0.2.1-alpha`)**. Core navigation, tiling, media preview, and file operations work great for daily testing, and feedback or feature requests are always welcome!
 
 ---
 
@@ -58,8 +76,8 @@ macOS Finder hasn't meaningfully evolved in years, and most third-party replacem
 - **17 Built-In Themes:**
   - *Dark (12):* Eldritch, Abyssal Diver, Catppuccin Mocha, Dracula, Rosé Pine, Tokyo Night, Kanagawa Wave, Gruvbox Dark, Nord, Everforest Dark, Oxocarbon, Vesper.
   - *Light (5):* Catppuccin Latte, Rosé Pine Dawn, Tokyo Night Day, Gruvbox Light, Abyssal Daylight.
-- **4 Selectable App Icons** (switchable live in **Settings → App Icon**):
-  - Swan Dive · Ocean, Swan Dive · Eldritch, Scuba Helmet · Coral, Scuba Helmet · Abyssal.
+- **6 Text-Free App Icons** (switchable live in **Settings → App Icon**, synced to both the Dock and `/Applications/Diver.app`):
+  - Swan Dive · Ocean, Swan Dive · Eldritch, Scuba Helmet · Coral, Scuba Helmet · Abyssal, Diver Mask · Dark, Diver Mask · Light.
 - **Ghostty-Style Config (`~/.config/diver/config`):** Human-readable `key = value` config with live hot-reload (`⌘⇧,`) and a full GUI **Settings** panel (`⌘,`).
 
 ---
@@ -67,19 +85,17 @@ macOS Finder hasn't meaningfully evolved in years, and most third-party replacem
 ## Installing & Running the Alpha
 
 ### Option 1: Download Prebuilt `Diver.app` (Apple Silicon · No Xcode Needed)
-1. Grab **`Diver-v0.2.0-alpha-macOS-arm64.zip`** from the [**Latest Alpha Release**](https://github.com/mumeez/Diver/releases/tag/v0.2.0-alpha).
+1. Grab **`Diver-v0.2.1-alpha-macOS-arm64.zip`** from the [**Latest Alpha Release**](https://github.com/mumeez/Diver/releases/tag/v0.2.1-alpha).
 2. Unzip and drag **`Diver.app`** into `/Applications`.
 3. Since this alpha build is ad-hoc signed (not yet Apple-notarized), clear the quarantine attribute once before opening:
    ```bash
    xattr -cr /Applications/Diver.app
    ```
-4. Launch **Diver** from Spotlight, Raycast, or `/Applications`!
+4. Launch **Diver** from Spotlight, Raycast, or `/Applications`.
 
 ### Option 2: Build & Run from Source
 
-#### Requirements
-- **macOS 14.0 (Sonoma) or newer**
-- **Xcode** or **Xcode Command Line Tools** (`xcode-select --install`)
+**Requirements:** macOS 14.0 (Sonoma) or newer, and Xcode or Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
 git clone https://github.com/mumeez/Diver.git
@@ -132,7 +148,7 @@ Diver automatically generates `~/.config/diver/config` on first launch. Edit it 
 
 ```ini
 theme = eldritch
-app-icon = swan-ocean
+app-icon = mask-dark
 icon-style = tinted
 icon-size = 52
 window-opacity = 1.00
@@ -153,7 +169,7 @@ terminal = Ghostty
 
 ## Requesting Features & Reporting Bugs
 
-Since Diver is in **Alpha**, your feedback directly shapes what gets built next!
+Since Diver is in **Alpha**, your feedback directly shapes what gets built next:
 - **Found a bug?** Open a [**Bug Report**](https://github.com/mumeez/Diver/issues/new?template=bug_report.yml).
 - **Want a feature or theme?** Open a [**Feature Request**](https://github.com/mumeez/Diver/issues/new?template=feature_request.yml).
 - **Track progress:** Check the [**Issues**](https://github.com/mumeez/Diver/issues) tab to see what's planned and upvote ideas with a 👍.
@@ -162,12 +178,20 @@ Since Diver is in **Alpha**, your feedback directly shapes what gets built next!
 
 ## Roadmap
 
-- [ ] Standalone signed `.app` bundle & Homebrew Cask (`brew install --cask diver`)
+- [ ] Apple-notarized `.app` bundle & Homebrew Cask (`brew install --cask diver`)
 - [ ] Named Workspaces / Tabs (`1`–`9`) with independent Dwindle trees
 - [ ] Session save & restore (`restore-session = true`)
 - [ ] CLI launcher (`diver .` / `diver ~/Downloads`)
 - [ ] Custom keybind remapping in `~/.config/diver/config`
 - [ ] Git status badges & undo/redo for file operations
+
+---
+
+## Built with Gemini Neon
+
+Diver is designed, directed, and tested by [@mumeez](https://github.com/mumeez), with the application code and icon generator built collaboratively using **Gemini Neon**.
+
+Also check out its sibling app: [**Seeker**](https://github.com/mumeez/Seeker) — a calm, e-ink-inspired native macOS Markdown editor & EPUB e-reader.
 
 ---
 

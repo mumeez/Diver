@@ -15,6 +15,8 @@ enum AppIconVariant: String, CaseIterable, Identifiable {
     case swanEldritch = "swan-eldritch"
     case helmetCoral = "helmet-coral"
     case helmetAbyssal = "helmet-abyssal"
+    case maskDark = "mask-dark"
+    case maskLight = "mask-light"
 
     var id: String { rawValue }
 
@@ -24,15 +26,19 @@ enum AppIconVariant: String, CaseIterable, Identifiable {
         case .swanEldritch: return "Swan Dive · Eldritch"
         case .helmetCoral: return "Scuba Helmet · Coral"
         case .helmetAbyssal: return "Scuba Helmet · Abyssal"
+        case .maskDark: return "Diver Mask · Dark"
+        case .maskLight: return "Diver Mask · Light"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .swanOcean: return "Cyan-to-violet gradient with cliff swan-dive outline"
-        case .swanEldritch: return "Deep Eldritch slate with neon green swan-dive outline"
-        case .helmetCoral: return "Ocean cyan-to-coral gradient with deep-sea helmet"
-        case .helmetAbyssal: return "Abyssal dark navy with glowing bioluminescent helmet"
+        case .swanOcean: return "Cyan-to-violet gradient with filled swan-dive mark"
+        case .swanEldritch: return "Deep Eldritch slate with glowing filled swan-dive mark"
+        case .helmetCoral: return "Ocean cyan-to-coral gradient with bold deep-sea helmet"
+        case .helmetAbyssal: return "Abyssal dark navy with bold glowing helmet"
+        case .maskDark: return "Solid dark backdrop with oversized gradient-outline mask"
+        case .maskLight: return "Solid light backdrop with oversized gradient-outline mask"
         }
     }
 
@@ -42,6 +48,8 @@ enum AppIconVariant: String, CaseIterable, Identifiable {
         case .swanEldritch: return "DiverIcon-Eldritch.png"
         case .helmetCoral: return "DiverIcon-HelmetCoral.png"
         case .helmetAbyssal: return "DiverIcon-HelmetAbyssal.png"
+        case .maskDark: return "DiverIcon-MaskDark.png"
+        case .maskLight: return "DiverIcon-MaskLight.png"
         }
     }
 
@@ -52,13 +60,22 @@ enum AppIconVariant: String, CaseIterable, Identifiable {
             candidates.append(resourceURL.appendingPathComponent(fileName))
         }
         candidates.append(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Assets/\(fileName)"))
-        candidates.append(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Diver/Assets/\(fileName)"))
+        candidates.append(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/Diver/Assets/\(fileName)"))
         return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     func applyToDock() {
-        if let url = imageURL(), let img = NSImage(contentsOf: url) {
-            NSApp.applicationIconImage = img
+        DispatchQueue.main.async {
+            guard let url = self.imageURL(), let img = NSImage(contentsOf: url) else { return }
+            NSApp?.applicationIconImage = img
+            let bundlePath = Bundle.main.bundlePath
+            if bundlePath.hasSuffix(".app") {
+                NSWorkspace.shared.setIcon(img, forFile: bundlePath, options: [])
+            }
+            let installedPath = "/Applications/Diver.app"
+            if installedPath != bundlePath, FileManager.default.fileExists(atPath: installedPath) {
+                NSWorkspace.shared.setIcon(img, forFile: installedPath, options: [])
+            }
         }
     }
 }

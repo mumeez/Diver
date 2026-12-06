@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-0.2.0-alpha}"
+VERSION="${1:-0.2.1-alpha}"
 DIST_DIR="$ROOT_DIR/dist"
 APP_DIR="$DIST_DIR/Diver.app"
 ZIP_PATH="$DIST_DIR/Diver-v${VERSION}-macOS-arm64.zip"
