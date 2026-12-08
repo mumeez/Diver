@@ -39,6 +39,8 @@ final class PaneState: Identifiable {
     var history: [URL]
     var historyIndex: Int
     var items: [FileItem] = []
+    var loadError: String?
+    var isLoading: Bool = false
     var selectedIDs: Set<URL> = []
     var lastSelectedURL: URL?
     var viewMode: ViewMode = .grid
@@ -52,6 +54,7 @@ final class PaneState: Identifiable {
     @ObservationIgnored private var activeShowHidden = false
     @ObservationIgnored private var activeSortOrder: SortOrder = .name
     @ObservationIgnored private var activeSortAscending = true
+    @ObservationIgnored private var loadGeneration: UInt64 = 0
 
     init(
         url: URL,
@@ -184,12 +187,35 @@ final class PaneState: Identifiable {
         activeShowHidden = showHidden
         activeSortOrder = sortBy
         activeSortAscending = ascending
-        items = FileOps.loadDirectory(at: currentURL, showHidden: showHidden, sortBy: sortBy, ascending: ascending)
+        loadGeneration &+= 1
+        let gen = loadGeneration
+        let targetURL = currentURL
+        isLoading = true
 
-        let validURLs = Set(items.map(\.url))
-        selectedIDs = selectedIDs.intersection(validURLs)
-        if let last = lastSelectedURL, !validURLs.contains(last) {
-            lastSelectedURL = selectedIDs.first
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = FileOps.loadDirectoryResult(
+                at: targetURL,
+                showHidden: showHidden,
+                sortBy: sortBy,
+                ascending: ascending
+            )
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.loadGeneration == gen, self.currentURL == targetURL else { return }
+                self.isLoading = false
+                switch result {
+                case .success(let loaded):
+                    self.items = loaded
+                    self.loadError = nil
+                case .failure(let error):
+                    self.items = []
+                    self.loadError = error.localizedDescription
+                }
+                let validURLs = Set(self.items.map(\.url))
+                self.selectedIDs = self.selectedIDs.intersection(validURLs)
+                if let last = self.lastSelectedURL, !validURLs.contains(last) {
+                    self.lastSelectedURL = self.selectedIDs.first
+                }
+            }
         }
 
         startWatching()
@@ -199,14 +225,36 @@ final class PaneState: Identifiable {
         let urlToWatch = currentURL
         watcher.watch(url: urlToWatch) { [weak self] in
             guard let self, self.currentURL == urlToWatch else { return }
-            self.items = FileOps.loadDirectory(
-                at: self.currentURL,
-                showHidden: self.activeShowHidden,
-                sortBy: self.activeSortOrder,
-                ascending: self.activeSortAscending
-            )
-            let validURLs = Set(self.items.map(\.url))
-            self.selectedIDs = self.selectedIDs.intersection(validURLs)
+            self.loadGeneration &+= 1
+            let gen = self.loadGeneration
+            let showHidden = self.activeShowHidden
+            let sortBy = self.activeSortOrder
+            let ascending = self.activeSortAscending
+
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let result = FileOps.loadDirectoryResult(
+                    at: urlToWatch,
+                    showHidden: showHidden,
+                    sortBy: sortBy,
+                    ascending: ascending
+                )
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.loadGeneration == gen, self.currentURL == urlToWatch else { return }
+                    switch result {
+                    case .success(let loaded):
+                        self.items = loaded
+                        self.loadError = nil
+                    case .failure(let error):
+                        self.items = []
+                        self.loadError = error.localizedDescription
+                    }
+                    let validURLs = Set(self.items.map(\.url))
+                    self.selectedIDs = self.selectedIDs.intersection(validURLs)
+                    if let last = self.lastSelectedURL, !validURLs.contains(last) {
+                        self.lastSelectedURL = self.selectedIDs.first
+                    }
+                }
+            }
         }
     }
 
@@ -362,11 +410,21 @@ final class DiverStore {
     var showCommandPalette: Bool = false
     var showSettings: Bool = false
     var renamingURL: URL?
+    var renamingPaneID: UUID?
     var renameDraft: String = ""
 
     var clipboardURLs: [URL] = []
     var clipboardIsCut: Bool = false
     var recentDirectories: [URL] = []
+    var mountedVolumes: [URL] = []
+
+    var toastMessage: String?
+    var toastIsError: Bool = false
+
+    @ObservationIgnored private var lastPasteboardChangeCount: Int = -1
+    @ObservationIgnored private var pendingConfigSave: DispatchWorkItem?
+    @ObservationIgnored private var pendingToastDismiss: DispatchWorkItem?
+    @ObservationIgnored private var volumeObservers: [NSObjectProtocol] = []
 
     init() {
         let cfg = DiverConfig.load()
@@ -419,6 +477,51 @@ final class DiverStore {
             }
             self.focusPane(initialPane.id)
         }
+
+        self.mountedVolumes = FileOps.mountedVolumes()
+        self.observeMountedVolumes()
+    }
+
+    deinit {
+        pendingConfigSave?.cancel()
+        pendingToastDismiss?.cancel()
+        for token in volumeObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
+        }
+    }
+
+    private func observeMountedVolumes() {
+        let center = NSWorkspace.shared.notificationCenter
+        let names: [Notification.Name] = [
+            NSWorkspace.didMountNotification,
+            NSWorkspace.didUnmountNotification,
+            NSWorkspace.didRenameVolumeNotification
+        ]
+        volumeObservers = names.map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.mountedVolumes = FileOps.mountedVolumes()
+            }
+        }
+    }
+
+    func showToast(_ message: String, isError: Bool = false) {
+        pendingToastDismiss?.cancel()
+        toastMessage = message
+        toastIsError = isError
+        let work = DispatchWorkItem { [weak self] in
+            self?.toastMessage = nil
+        }
+        pendingToastDismiss = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (isError ? 4.0 : 2.2), execute: work)
+    }
+
+    func scheduleSaveConfig(delay: TimeInterval = 0.25) {
+        pendingConfigSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.saveConfig()
+        }
+        pendingConfigSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     var focusedPane: PaneState {
@@ -463,7 +566,17 @@ final class DiverStore {
         cfg.save()
     }
 
-    func reloadConfig() {
+    func gridColumnCount(for pane: PaneState) -> Int {
+        guard pane.viewMode == .grid, let size = paneSizes[pane.id], size.width > 0 else { return 1 }
+        // Matches FilePaneView grid: .padding(14), spacing: 12, minimum: iconSize + 44
+        let available = max(1, size.width - 28)
+        let minItemWidth = iconSize + 44
+        let spacing: CGFloat = 12
+        let cols = Int(floor((available + spacing) / (minItemWidth + spacing)))
+        return max(1, cols)
+    }
+
+    func reloadConfig(notify: Bool = false) {
         let cfg = DiverConfig.load()
         theme = DiverTheme.find(id: cfg.themeID) ?? .eldritch
         appIcon = AppIconVariant(rawValue: cfg.appIconKey) ?? .swanOcean
@@ -489,6 +602,9 @@ final class DiverStore {
             return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue ? url : nil
         }
         reloadAllPanes()
+        if notify {
+            showToast("Reloaded ~/.config/diver/config")
+        }
     }
 
     func resetToDefaults() {
@@ -630,32 +746,44 @@ final class DiverStore {
 
     func createNewFolder(in pane: PaneState? = nil) {
         let targetPane = pane ?? focusedPane
-        if let created = FileOps.createFolder(in: targetPane.currentURL) {
+        switch FileOps.createFolderResult(in: targetPane.currentURL) {
+        case .success(let created):
             reloadAllPanes()
             targetPane.selectedIDs = [created]
             targetPane.lastSelectedURL = created
-            beginRename(url: created)
+            beginRename(url: created, in: targetPane.id)
+        case .failure(let error):
+            showToast("Couldn't create folder: \(error.localizedDescription)", isError: true)
         }
     }
 
-    func beginRename(url: URL) {
+    func beginRename(url: URL, in paneID: UUID? = nil) {
         renamingURL = url
+        renamingPaneID = paneID ?? focusedPaneID
         renameDraft = url.lastPathComponent
     }
 
     func commitRename() {
         guard let url = renamingURL else { return }
         let newName = renameDraft
+        let targetPaneID = renamingPaneID ?? focusedPaneID
         renamingURL = nil
-        if let renamed = FileOps.rename(url: url, to: newName) {
+        renamingPaneID = nil
+        switch FileOps.renameResult(url: url, to: newName) {
+        case .success(let renamed):
             reloadAllPanes()
-            focusedPane.selectedIDs = [renamed]
-            focusedPane.lastSelectedURL = renamed
+            if let pane = root.allPanes.first(where: { $0.id == targetPaneID }) {
+                pane.selectedIDs = [renamed]
+                pane.lastSelectedURL = renamed
+            }
+        case .failure(let error):
+            showToast("Rename failed: \(error.localizedDescription)", isError: true)
         }
     }
 
     func cancelRename() {
         renamingURL = nil
+        renamingPaneID = nil
         renameDraft = ""
     }
 
@@ -665,6 +793,11 @@ final class DiverStore {
         guard !urls.isEmpty else { return }
         clipboardURLs = urls
         clipboardIsCut = false
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects(urls as [NSURL])
+        lastPasteboardChangeCount = pb.changeCount
+        showToast("Copied \(urls.count) item\(urls.count == 1 ? "" : "s")")
     }
 
     func cutSelection(from pane: PaneState? = nil) {
@@ -673,28 +806,76 @@ final class DiverStore {
         guard !urls.isEmpty else { return }
         clipboardURLs = urls
         clipboardIsCut = true
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects(urls as [NSURL])
+        lastPasteboardChangeCount = pb.changeCount
+        showToast("Cut \(urls.count) item\(urls.count == 1 ? "" : "s")")
+    }
+
+    var canPasteFiles: Bool {
+        if !clipboardURLs.isEmpty { return true }
+        let pb = NSPasteboard.general
+        return pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
     }
 
     func paste(into pane: PaneState? = nil) {
-        guard !clipboardURLs.isEmpty else { return }
         let targetPane = pane ?? focusedPane
-        FileOps.transfer(urls: clipboardURLs, to: targetPane.currentURL, copy: !clipboardIsCut)
-        if clipboardIsCut {
-            clipboardURLs.removeAll()
-            clipboardIsCut = false
+        let pb = NSPasteboard.general
+
+        // If user copied files externally (e.g. Finder) since our last Diver copy/cut, prefer system pasteboard
+        let urlsToPaste: [URL]
+        let isCut: Bool
+        if pb.changeCount != lastPasteboardChangeCount,
+           let external = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !external.isEmpty {
+            urlsToPaste = external
+            isCut = false
+        } else if !clipboardURLs.isEmpty {
+            urlsToPaste = clipboardURLs
+            isCut = clipboardIsCut
+        } else {
+            return
+        }
+
+        let result = FileOps.transferResult(urls: urlsToPaste, to: targetPane.currentURL, copy: !isCut)
+        if isCut {
+            let succeededSet = Set(result.succeeded)
+            clipboardURLs.removeAll { succeededSet.contains($0) }
+            if clipboardURLs.isEmpty {
+                clipboardIsCut = false
+            }
         }
         reloadAllPanes()
+
+        if let firstFailure = result.failures.first {
+            showToast(firstFailure.1, isError: true)
+        } else if !result.succeeded.isEmpty {
+            let verb = isCut ? "Moved" : "Pasted"
+            showToast("\(verb) \(result.succeeded.count) item\(result.succeeded.count == 1 ? "" : "s")")
+        }
+    }
+
+    func transferDropped(urls: [URL], to destinationDir: URL, copy: Bool) {
+        let result = FileOps.transferResult(urls: urls, to: destinationDir, copy: copy)
+        reloadAllPanes()
+        if let firstFailure = result.failures.first {
+            showToast(firstFailure.1, isError: true)
+        }
     }
 
     func duplicateSelection(in pane: PaneState? = nil) {
         let targetPane = pane ?? focusedPane
         let urls = Array(targetPane.selectedIDs)
         guard !urls.isEmpty else { return }
-        let created = FileOps.duplicate(urls: urls)
+        let result = FileOps.duplicateResult(urls: urls)
         reloadAllPanes()
-        if !created.isEmpty {
-            targetPane.selectedIDs = Set(created)
-            targetPane.lastSelectedURL = created.first
+        if !result.succeeded.isEmpty {
+            targetPane.selectedIDs = Set(result.succeeded)
+            targetPane.lastSelectedURL = result.succeeded.first
+        }
+        if let firstFailure = result.failures.first {
+            showToast("Duplicate failed: \(firstFailure.1)", isError: true)
         }
     }
 
@@ -702,10 +883,18 @@ final class DiverStore {
         let targetPane = pane ?? focusedPane
         let urls = Array(targetPane.selectedIDs)
         guard !urls.isEmpty else { return }
-        FileOps.trash(urls: urls)
-        targetPane.selectedIDs.removeAll()
-        targetPane.lastSelectedURL = nil
+        let result = FileOps.trashResult(urls: urls)
+        let trashedSet = Set(result.succeeded)
+        targetPane.selectedIDs.subtract(trashedSet)
+        if let last = targetPane.lastSelectedURL, trashedSet.contains(last) {
+            targetPane.lastSelectedURL = targetPane.selectedIDs.first
+        }
         reloadAllPanes()
+        if let firstFailure = result.failures.first {
+            showToast("Couldn't trash item: \(firstFailure.1)", isError: true)
+        } else if !result.succeeded.isEmpty {
+            showToast("Moved \(result.succeeded.count) item\(result.succeeded.count == 1 ? "" : "s") to Trash")
+        }
     }
 
     func pinFolder(_ url: URL) {

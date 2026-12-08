@@ -30,6 +30,7 @@ struct SettingsView: View {
     @Bindable var store: DiverStore
     @State private var selectedTab: SettingsTab = .general
     @State private var themeFilter: ThemeFilter = .all
+    @State private var showResetConfirmation: Bool = false
 
     var body: some View {
         ZStack {
@@ -131,6 +132,15 @@ struct SettingsView: View {
             store.showSettings = false
             return .handled
         }
+        .alert("Reset Diver to Defaults?", isPresented: $showResetConfirmation) {
+            Button("Cancel", role: .cancel) {}
+            Button("Reset", role: .destructive) {
+                store.resetToDefaults()
+                store.showToast("Settings reset to defaults")
+            }
+        } message: {
+            Text("This will reset your theme, layout, startup spaces, and pinned sidebar folders in ~/.config/diver/config.")
+        }
     }
 
     // MARK: - General & Startup
@@ -194,7 +204,7 @@ struct SettingsView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                             .overlay(RoundedRectangle(cornerRadius: 6).stroke(store.theme.border, lineWidth: 1))
                             .onSubmit { store.saveConfig() }
-                            .onChange(of: store.startupPath) { _, _ in store.saveConfig() }
+                            .onChange(of: store.startupPath) { _, _ in store.scheduleSaveConfig() }
 
                         ForEach(["~", "~/Desktop", "~/Documents", "~/Downloads"], id: \.self) { preset in
                             Button(preset == "~" ? "Home" : String(preset.dropFirst(2))) {
@@ -373,7 +383,7 @@ struct SettingsView: View {
                     Slider(value: $store.iconSize, in: 32...84)
                         .frame(width: 180)
                         .tint(store.theme.accent)
-                        .onChange(of: store.iconSize) { _, _ in store.saveConfig() }
+                        .onChange(of: store.iconSize) { _, _ in store.scheduleSaveConfig() }
                 }
 
                 Divider().overlay(store.theme.border)
@@ -382,7 +392,7 @@ struct SettingsView: View {
                     Slider(value: $store.windowOpacity, in: 0.78...1.0)
                         .frame(width: 180)
                         .tint(store.theme.accent)
-                        .onChange(of: store.windowOpacity) { _, _ in store.saveConfig() }
+                        .onChange(of: store.windowOpacity) { _, _ in store.scheduleSaveConfig() }
                 }
             }
         }
@@ -489,7 +499,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
 
                 Button {
-                    store.reloadConfig()
+                    store.reloadConfig(notify: true)
                 } label: {
                     Label("Hot-Reload Config (⌘⇧,)", systemImage: "arrow.clockwise")
                         .font(.caption.weight(.medium))
@@ -505,7 +515,7 @@ struct SettingsView: View {
                 Spacer()
 
                 Button {
-                    store.resetToDefaults()
+                    showResetConfirmation = true
                 } label: {
                     Text("Reset to Defaults")
                         .font(.caption.weight(.medium))

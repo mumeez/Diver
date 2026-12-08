@@ -12,24 +12,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-struct WindowOpacityBridge: NSViewRepresentable {
+private func isTextInputFocused() -> Bool {
+    guard let firstResponder = NSApp.keyWindow?.firstResponder else { return false }
+    return firstResponder is NSTextView || firstResponder is NSTextField
+}
+
+struct WindowTranslucencyBridge: NSViewRepresentable {
     let opacity: Double
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { apply(to: view.window) }
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .hudWindow
+        view.state = .active
+        DispatchQueue.main.async { apply(to: view.window, effectView: view) }
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async { apply(to: nsView.window) }
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        DispatchQueue.main.async { apply(to: nsView.window, effectView: nsView) }
     }
 
-    private func apply(to window: NSWindow?) {
-        guard let window else { return }
+    private func apply(to window: NSWindow?, effectView: NSVisualEffectView) {
         let clamped = min(max(opacity, 0.78), 1.0)
-        window.isOpaque = clamped >= 0.999
-        window.alphaValue = clamped
+        let isTranslucent = clamped < 0.999
+        effectView.isHidden = !isTranslucent
+        guard let window else { return }
+        window.alphaValue = 1.0
+        window.isOpaque = !isTranslucent
+        window.backgroundColor = isTranslucent ? .clear : .windowBackgroundColor
     }
 }
 
@@ -58,7 +69,7 @@ struct DiverApp: App {
                 .keyboardShortcut(",", modifiers: .command)
 
                 Button("Reload Config") {
-                    withAnimation(.easeInOut(duration: 0.15)) { store.reloadConfig() }
+                    withAnimation(.easeInOut(duration: 0.15)) { store.reloadConfig(notify: true) }
                 }
                 .keyboardShortcut(",", modifiers: [.command, .shift])
 
@@ -185,20 +196,41 @@ struct DiverApp: App {
 
                 Divider()
 
-                Button("Copy") { store.copySelection() }
-                    .keyboardShortcut("c", modifiers: .command)
-                    .disabled(store.focusedPane.selectedIDs.isEmpty)
+                Button("Copy") {
+                    if isTextInputFocused() {
+                        NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+                    } else {
+                        store.copySelection()
+                    }
+                }
+                .keyboardShortcut("c", modifiers: .command)
 
-                Button("Cut") { store.cutSelection() }
-                    .keyboardShortcut("x", modifiers: .command)
-                    .disabled(store.focusedPane.selectedIDs.isEmpty)
+                Button("Cut") {
+                    if isTextInputFocused() {
+                        NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil)
+                    } else {
+                        store.cutSelection()
+                    }
+                }
+                .keyboardShortcut("x", modifiers: .command)
 
-                Button("Paste") { store.paste() }
-                    .keyboardShortcut("v", modifiers: .command)
-                    .disabled(store.clipboardURLs.isEmpty)
+                Button("Paste") {
+                    if isTextInputFocused() {
+                        NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+                    } else {
+                        store.paste()
+                    }
+                }
+                .keyboardShortcut("v", modifiers: .command)
 
-                Button("Select All") { store.focusedPane.selectAll() }
-                    .keyboardShortcut("a", modifiers: .command)
+                Button("Select All") {
+                    if isTextInputFocused() {
+                        NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+                    } else {
+                        store.focusedPane.selectAll()
+                    }
+                }
+                .keyboardShortcut("a", modifiers: .command)
 
                 Divider()
 
@@ -239,7 +271,7 @@ struct MainWindowView: View {
                     }
 
                     WorkspaceView(store: store)
-                        .background(store.theme.background)
+                        .background(store.theme.background.opacity(store.windowOpacity))
 
                     if store.showPreview {
                         Rectangle()
@@ -250,7 +282,7 @@ struct MainWindowView: View {
                     }
                 }
             }
-            .background(store.theme.background)
+            .background(store.theme.background.opacity(store.windowOpacity))
             .foregroundStyle(store.theme.textPrimary)
 
             if store.showCommandPalette {
@@ -262,8 +294,38 @@ struct MainWindowView: View {
                 SettingsView(store: store)
                     .transition(.opacity)
             }
+
+            if let toast = store.toastMessage {
+                VStack {
+                    Spacer()
+                    HStack(spacing: 8) {
+                        Image(systemName: store.toastIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(store.toastIsError ? Color.red : store.theme.accent)
+                        Text(toast)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(store.theme.textPrimary)
+                            .lineLimit(2)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(store.theme.surface)
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule().stroke(
+                            store.toastIsError ? Color.red.opacity(0.6) : store.theme.accent.opacity(0.5),
+                            lineWidth: 1
+                        )
+                    )
+                    .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+                    .padding(.bottom, 18)
+                }
+                .allowsHitTesting(false)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
-        .background(WindowOpacityBridge(opacity: store.windowOpacity))
+        .animation(.easeOut(duration: 0.18), value: store.toastMessage)
+        .background(WindowTranslucencyBridge(opacity: store.windowOpacity))
         .onAppear { installKeyMonitor() }
         .onDisappear { removeKeyMonitor() }
     }
@@ -291,10 +353,12 @@ struct MainWindowView: View {
                     return nil
                 }
             case 126: // Up arrow
-                store.focusedPane.moveSelection(delta: -1)
+                let cols = store.gridColumnCount(for: store.focusedPane)
+                store.focusedPane.moveSelection(delta: -cols)
                 return nil
             case 125: // Down arrow
-                store.focusedPane.moveSelection(delta: 1)
+                let cols = store.gridColumnCount(for: store.focusedPane)
+                store.focusedPane.moveSelection(delta: cols)
                 return nil
             case 123: // Left arrow
                 store.focusedPane.moveSelection(delta: -1)
@@ -337,6 +401,7 @@ struct TopToolbarView: View {
     @Bindable var store: DiverStore
     @State private var pathInput: String = ""
     @State private var showAppearancePopover = false
+    @FocusState private var isPathFocused: Bool
 
     var body: some View {
         let pane = store.focusedPane
@@ -376,14 +441,24 @@ struct TopToolbarView: View {
                 TextField("Path...", text: $pathInput)
                     .textFieldStyle(.plain)
                     .font(.system(.callout, design: .monospaced))
+                    .focused($isPathFocused)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(store.theme.background)
                     .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.accent, lineWidth: 1))
-                    .onAppear { pathInput = pane.currentURL.path }
+                    .onAppear {
+                        pathInput = pane.currentURL.path
+                        isPathFocused = true
+                    }
                     .onSubmit {
                         let expanded = (pathInput as NSString).expandingTildeInPath
-                        store.navigate(pane, to: URL(fileURLWithPath: expanded))
+                        let targetURL = URL(fileURLWithPath: expanded)
+                        var isDir: ObjCBool = false
+                        if FileManager.default.fileExists(atPath: targetURL.path, isDirectory: &isDir), isDir.boolValue {
+                            store.navigate(pane, to: targetURL)
+                        } else {
+                            store.showToast("Folder not found: \(pathInput)", isError: true)
+                        }
                         store.isEditingPath = false
                     }
                     .onExitCommand { store.isEditingPath = false }
@@ -393,6 +468,7 @@ struct TopToolbarView: View {
                 } onEditRequest: {
                     store.isEditingPath = true
                 }
+                .layoutPriority(-1)
             }
 
             Spacer(minLength: 6)
@@ -508,7 +584,7 @@ struct TopToolbarView: View {
                             .foregroundStyle(store.theme.textSecondary)
                         Slider(value: $store.iconSize, in: 32...84)
                             .tint(store.theme.accent)
-                            .onChange(of: store.iconSize) { _, _ in store.saveConfig() }
+                            .onChange(of: store.iconSize) { _, _ in store.scheduleSaveConfig() }
                     }
 
                     Toggle("Image & Video Thumbnails", isOn: $store.showThumbnails)
@@ -624,7 +700,7 @@ struct TopToolbarView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(store.theme.surface)
+        .background(store.theme.surface.opacity(store.windowOpacity))
     }
 }
 
@@ -667,7 +743,7 @@ struct BreadcrumbBar: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
         }
-        .frame(maxWidth: 340)
+        .frame(minWidth: 120, maxWidth: 340)
         .background(theme.background.opacity(0.65))
         .clipShape(RoundedRectangle(cornerRadius: 7))
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(theme.border, lineWidth: 1))
@@ -714,14 +790,14 @@ struct SidebarView: View {
                 sectionHeader("VOLUMES")
                     .padding(.top, 14)
 
-                ForEach(FileOps.mountedVolumes(), id: \.self) { vol in
+                ForEach(store.mountedVolumes, id: \.self) { vol in
                     let name = (try? vol.resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? vol.lastPathComponent
                     sidebarRow(name: name, icon: "internaldrive", url: vol, isPinned: false)
                 }
             }
             .padding(10)
         }
-        .background(store.theme.sidebar)
+        .background(store.theme.sidebar.opacity(store.windowOpacity))
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -765,8 +841,7 @@ struct SidebarView: View {
         }
         .dropDestination(for: URL.self) { urls, _ in
             let copy = NSEvent.modifierFlags.contains(.option)
-            FileOps.transfer(urls: urls, to: url, copy: copy)
-            store.reloadAllPanes()
+            store.transferDropped(urls: urls, to: url, copy: copy)
             return true
         }
     }
@@ -895,6 +970,7 @@ struct FloatingPaneWrapper: View {
 struct TileNodeView: View {
     let node: TileNode
     @Bindable var store: DiverStore
+    @State private var dragStartFirstSize: CGFloat?
 
     var body: some View {
         switch node {
@@ -905,16 +981,26 @@ struct TileNodeView: View {
             GeometryReader { geo in
                 let total = axis == .horizontal ? geo.size.width : geo.size.height
                 let handleSize: CGFloat = 6
-                let firstSize = max(120, (total - handleSize) * ratio)
+                let usable = max(1, total - handleSize)
+                let firstSize = max(120, usable * ratio)
 
                 if axis == .horizontal {
                     HStack(spacing: 0) {
                         TileNodeView(node: first, store: store)
                             .frame(width: firstSize)
-                        SplitHandle(axis: .horizontal, theme: store.theme) { delta in
-                            let newRatio = (firstSize + delta) / max(1, total - handleSize)
-                            store.root = store.root.updatingRatio(splitID: splitID, newRatio: newRatio)
-                        }
+                        SplitHandle(
+                            axis: .horizontal,
+                            theme: store.theme,
+                            onDrag: { translation in
+                                let base = dragStartFirstSize ?? firstSize
+                                if dragStartFirstSize == nil { dragStartFirstSize = firstSize }
+                                let newRatio = (base + translation) / usable
+                                store.root = store.root.updatingRatio(splitID: splitID, newRatio: newRatio)
+                            },
+                            onDragEnd: {
+                                dragStartFirstSize = nil
+                            }
+                        )
                         TileNodeView(node: second, store: store)
                             .frame(maxWidth: .infinity)
                     }
@@ -922,10 +1008,19 @@ struct TileNodeView: View {
                     VStack(spacing: 0) {
                         TileNodeView(node: first, store: store)
                             .frame(height: firstSize)
-                        SplitHandle(axis: .vertical, theme: store.theme) { delta in
-                            let newRatio = (firstSize + delta) / max(1, total - handleSize)
-                            store.root = store.root.updatingRatio(splitID: splitID, newRatio: newRatio)
-                        }
+                        SplitHandle(
+                            axis: .vertical,
+                            theme: store.theme,
+                            onDrag: { translation in
+                                let base = dragStartFirstSize ?? firstSize
+                                if dragStartFirstSize == nil { dragStartFirstSize = firstSize }
+                                let newRatio = (base + translation) / usable
+                                store.root = store.root.updatingRatio(splitID: splitID, newRatio: newRatio)
+                            },
+                            onDragEnd: {
+                                dragStartFirstSize = nil
+                            }
+                        )
                         TileNodeView(node: second, store: store)
                             .frame(maxHeight: .infinity)
                     }
@@ -939,6 +1034,7 @@ struct SplitHandle: View {
     let axis: SplitAxis
     let theme: DiverTheme
     let onDrag: (CGFloat) -> Void
+    let onDragEnd: () -> Void
     @State private var isHovering = false
 
     var body: some View {
@@ -957,10 +1053,17 @@ struct SplitHandle: View {
         )
         .contentShape(Rectangle())
         .onHover { hovering in
-            isHovering = hovering
-            if hovering {
+            if hovering && !isHovering {
+                isHovering = true
                 (axis == .horizontal ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).push()
-            } else {
+            } else if !hovering && isHovering {
+                isHovering = false
+                NSCursor.pop()
+            }
+        }
+        .onDisappear {
+            if isHovering {
+                isHovering = false
                 NSCursor.pop()
             }
         }
@@ -968,6 +1071,9 @@ struct SplitHandle: View {
             DragGesture(minimumDistance: 1)
                 .onChanged { value in
                     onDrag(axis == .horizontal ? value.translation.width : value.translation.height)
+                }
+                .onEnded { _ in
+                    onDragEnd()
                 }
         )
     }
@@ -1052,22 +1158,68 @@ struct FilePaneView: View {
             .padding(.vertical, 6)
             .background(store.theme.surface.opacity(isFocused ? 1.0 : 0.65))
 
-            ScrollView {
-                if pane.viewMode == .grid {
-                    let cols = [GridItem(.adaptive(minimum: store.iconSize + 44, maximum: store.iconSize + 64), spacing: 12)]
-                    LazyVGrid(columns: cols, spacing: 14) {
-                        ForEach(pane.filteredItems) { item in
-                            FileGridCell(item: item, pane: pane, store: store)
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    if let error = pane.loadError {
+                        VStack(spacing: 10) {
+                            Image(systemName: "lock.slash")
+                                .font(.system(size: 28, weight: .light))
+                                .foregroundStyle(store.theme.textSecondary.opacity(0.75))
+                            Text("Unable to read folder")
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(store.theme.textPrimary)
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(store.theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: 280)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 64)
+                    } else if pane.filteredItems.isEmpty && !pane.isLoading {
+                        VStack(spacing: 8) {
+                            Image(systemName: pane.searchQuery.isEmpty ? "folder" : "magnifyingglass")
+                                .font(.system(size: 26, weight: .light))
+                                .foregroundStyle(store.theme.textSecondary.opacity(0.6))
+                            Text(pane.searchQuery.isEmpty ? "Empty Folder" : "No matches for \"\(pane.searchQuery)\"")
+                                .font(.callout)
+                                .foregroundStyle(store.theme.textSecondary)
+                            if !pane.searchQuery.isEmpty {
+                                Button("Clear Filter") {
+                                    pane.searchQuery = ""
+                                }
+                                .buttonStyle(.plain)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(store.theme.accent)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 64)
+                    } else if pane.viewMode == .grid {
+                        let cols = [GridItem(.adaptive(minimum: store.iconSize + 44, maximum: store.iconSize + 64), spacing: 12)]
+                        LazyVGrid(columns: cols, spacing: 14) {
+                            ForEach(pane.filteredItems) { item in
+                                FileGridCell(item: item, pane: pane, store: store)
+                                    .id(item.url)
+                            }
+                        }
+                        .padding(14)
+                    } else {
+                        LazyVStack(spacing: 2) {
+                            ForEach(pane.filteredItems) { item in
+                                FileListRow(item: item, pane: pane, store: store)
+                                    .id(item.url)
+                            }
+                        }
+                        .padding(8)
+                    }
+                }
+                .onChange(of: pane.lastSelectedURL) { _, newURL in
+                    if let newURL {
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            scrollProxy.scrollTo(newURL)
                         }
                     }
-                    .padding(14)
-                } else {
-                    LazyVStack(spacing: 2) {
-                        ForEach(pane.filteredItems) { item in
-                            FileListRow(item: item, pane: pane, store: store)
-                        }
-                    }
-                    .padding(8)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1077,8 +1229,8 @@ struct FilePaneView: View {
                     store.focusPane(pane.id)
                     store.createNewFolder(in: pane)
                 }
-                if !store.clipboardURLs.isEmpty {
-                    Button(store.clipboardIsCut ? "Move \(store.clipboardURLs.count) Item(s) Here" : "Paste \(store.clipboardURLs.count) Item(s)") {
+                if store.canPasteFiles {
+                    Button(store.clipboardIsCut && !store.clipboardURLs.isEmpty ? "Move \(store.clipboardURLs.count) Item(s) Here" : "Paste") {
                         store.focusPane(pane.id)
                         store.paste(into: pane)
                     }
@@ -1134,8 +1286,7 @@ struct FilePaneView: View {
         .simultaneousGesture(TapGesture().onEnded { store.focusPane(pane.id) })
         .dropDestination(for: URL.self) { urls, _ in
             let copy = NSEvent.modifierFlags.contains(.option)
-            FileOps.transfer(urls: urls, to: pane.currentURL, copy: copy)
-            store.reloadAllPanes()
+            store.transferDropped(urls: urls, to: pane.currentURL, copy: copy)
             return true
         } isTargeted: { targeted in
             isDropTargeted = targeted
@@ -1148,6 +1299,7 @@ struct FileGridCell: View {
     @Bindable var pane: PaneState
     @Bindable var store: DiverStore
     @State private var isDropTargeted = false
+    @FocusState private var isRenameFocused: Bool
 
     private var isSelected: Bool { pane.selectedIDs.contains(item.url) }
     private var isRenaming: Bool { store.renamingURL == item.url }
@@ -1167,10 +1319,17 @@ struct FileGridCell: View {
                     .textFieldStyle(.plain)
                     .font(.caption)
                     .multilineTextAlignment(.center)
+                    .focused($isRenameFocused)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 2)
                     .background(store.theme.background)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(store.theme.accent, lineWidth: 1))
+                    .onAppear { isRenameFocused = true }
+                    .onChange(of: isRenameFocused) { wasFocused, nowFocused in
+                        if wasFocused && !nowFocused && isRenaming {
+                            store.commitRename()
+                        }
+                    }
                     .onSubmit { store.commitRename() }
                     .onExitCommand { store.cancelRename() }
             } else {
@@ -1189,18 +1348,20 @@ struct FileGridCell: View {
                 .fill(isDropTargeted ? store.theme.folderAccent.opacity(0.25) : (isSelected ? store.theme.selection : .clear))
         )
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { openItem() }
         .onTapGesture {
-            store.focusPane(pane.id)
-            pane.select(item: item)
+            if NSApp.currentEvent?.clickCount == 2 {
+                openItem()
+            } else {
+                store.focusPane(pane.id)
+                pane.select(item: item)
+            }
         }
         .contextMenu { itemContextMenu(item: item, pane: pane, store: store) }
         .draggable(item.url)
         .dropDestination(for: URL.self) { urls, _ in
             guard item.isDirectory else { return false }
             let copy = NSEvent.modifierFlags.contains(.option)
-            FileOps.transfer(urls: urls, to: item.url, copy: copy)
-            store.reloadAllPanes()
+            store.transferDropped(urls: urls, to: item.url, copy: copy)
             return true
         } isTargeted: { targeted in
             if item.isDirectory { isDropTargeted = targeted }
@@ -1222,6 +1383,7 @@ struct FileListRow: View {
     @Bindable var pane: PaneState
     @Bindable var store: DiverStore
     @State private var isDropTargeted = false
+    @FocusState private var isRenameFocused: Bool
 
     private var isSelected: Bool { pane.selectedIDs.contains(item.url) }
     private var isRenaming: Bool { store.renamingURL == item.url }
@@ -1240,10 +1402,17 @@ struct FileListRow: View {
                 TextField("", text: $store.renameDraft)
                     .textFieldStyle(.plain)
                     .font(.callout)
+                    .focused($isRenameFocused)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(store.theme.background)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(store.theme.accent, lineWidth: 1))
+                    .onAppear { isRenameFocused = true }
+                    .onChange(of: isRenameFocused) { wasFocused, nowFocused in
+                        if wasFocused && !nowFocused && isRenaming {
+                            store.commitRename()
+                        }
+                    }
                     .onSubmit { store.commitRename() }
                     .onExitCommand { store.cancelRename() }
             } else {
@@ -1277,25 +1446,25 @@ struct FileListRow: View {
         .background(isDropTargeted ? store.theme.folderAccent.opacity(0.25) : (isSelected ? store.theme.selection : .clear))
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            store.focusPane(pane.id)
-            if item.isDirectory {
-                store.navigate(pane, to: item.url)
-            } else {
-                NSWorkspace.shared.open(item.url)
-            }
-        }
         .onTapGesture {
-            store.focusPane(pane.id)
-            pane.select(item: item)
+            if NSApp.currentEvent?.clickCount == 2 {
+                store.focusPane(pane.id)
+                if item.isDirectory {
+                    store.navigate(pane, to: item.url)
+                } else {
+                    NSWorkspace.shared.open(item.url)
+                }
+            } else {
+                store.focusPane(pane.id)
+                pane.select(item: item)
+            }
         }
         .contextMenu { itemContextMenu(item: item, pane: pane, store: store) }
         .draggable(item.url)
         .dropDestination(for: URL.self) { urls, _ in
             guard item.isDirectory else { return false }
             let copy = NSEvent.modifierFlags.contains(.option)
-            FileOps.transfer(urls: urls, to: item.url, copy: copy)
-            store.reloadAllPanes()
+            store.transferDropped(urls: urls, to: item.url, copy: copy)
             return true
         } isTargeted: { targeted in
             if item.isDirectory { isDropTargeted = targeted }
@@ -1324,7 +1493,7 @@ private func itemContextMenu(item: FileItem, pane: PaneState, store: DiverStore)
         store.focusPane(pane.id)
         pane.selectedIDs = [item.url]
         pane.lastSelectedURL = item.url
-        store.beginRename(url: item.url)
+        store.beginRename(url: item.url, in: pane.id)
     }
 
     Button("Duplicate") {
@@ -1392,27 +1561,34 @@ struct DiverFileIcon: View {
     @State private var cache = ThumbnailCache.shared
 
     var body: some View {
-        if showThumbnails, item.supportsThumbnail, let thumb = cache.thumbnail(for: item.url, size: size * 2) {
-            ZStack(alignment: .bottomTrailing) {
-                Image(nsImage: thumb)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: max(6, size * 0.14)))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: max(6, size * 0.14))
-                            .stroke(theme.border, lineWidth: 1)
-                    )
+        Group {
+            if showThumbnails, item.supportsThumbnail, let thumb = cache.cachedThumbnail(for: item.url) {
+                ZStack(alignment: .bottomTrailing) {
+                    Image(nsImage: thumb)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size, height: size)
+                        .clipShape(RoundedRectangle(cornerRadius: max(6, size * 0.14)))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: max(6, size * 0.14))
+                                .stroke(theme.border, lineWidth: 1)
+                        )
 
-                if item.isVideo {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: max(14, size * 0.3)))
-                        .foregroundStyle(.white, Color.black.opacity(0.65))
-                        .padding(3)
+                    if item.isVideo {
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(size: max(14, size * 0.3)))
+                            .foregroundStyle(.white, Color.black.opacity(0.65))
+                            .padding(3)
+                    }
                 }
+            } else {
+                symbolIcon
             }
-        } else {
-            symbolIcon
+        }
+        .task(id: "\(item.url.path)-\(showThumbnails)") {
+            if showThumbnails && item.supportsThumbnail {
+                cache.loadThumbnailIfNeeded(for: item.url, size: size * 2)
+            }
         }
     }
 

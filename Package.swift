@@ -8,6 +8,11 @@ let package = Package(
         .executableTarget(
             name: "Diver",
             path: "Sources/Diver"
+        ),
+        .testTarget(
+            name: "DiverTests",
+            dependencies: ["Diver"],
+            path: "Tests/DiverTests"
         )
     ]
 )

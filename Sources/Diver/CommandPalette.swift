@@ -2,12 +2,13 @@ import SwiftUI
 import AppKit
 
 struct PaletteEntry: Identifiable {
-    let id = UUID()
     let title: String
     let subtitle: String
     let icon: String
     let category: String
     let action: () -> Void
+
+    var id: String { "\(category)|\(title)|\(subtitle)" }
 }
 
 struct CommandPaletteView: View {
@@ -124,7 +125,7 @@ struct CommandPaletteView: View {
             icon: "arrow.clockwise",
             category: "Action"
         ) {
-            store.reloadConfig()
+            store.reloadConfig(notify: true)
         })
 
         entries.append(PaletteEntry(

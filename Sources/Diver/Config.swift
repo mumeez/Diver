@@ -25,12 +25,17 @@ struct DiverConfig {
     }
 
     static func load() -> DiverConfig {
-        var config = DiverConfig()
         let url = configURL
         guard let content = try? String(contentsOf: url, encoding: .utf8) else {
+            let config = DiverConfig()
             config.save()
             return config
         }
+        return parse(content)
+    }
+
+    static func parse(_ content: String) -> DiverConfig {
+        var config = DiverConfig()
 
         for rawLine in content.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -41,7 +46,7 @@ struct DiverConfig {
 
             switch key {
             case "theme":
-                config.themeID = value
+                if !value.isEmpty { config.themeID = value }
             case "icon-style":
                 config.iconStyleKey = value.lowercased()
             case "icon-size":
@@ -77,7 +82,9 @@ struct DiverConfig {
             case "sort-ascending":
                 config.sortAscending = parseBool(value, default: true)
             case "terminal":
-                if !value.isEmpty { config.terminalApp = value }
+                if let safeTerminal = FileOps.sanitizeAppName(value) {
+                    config.terminalApp = safeTerminal
+                }
             case "pinned":
                 if !value.isEmpty { config.pinnedPaths.append(value) }
             default:
@@ -87,43 +94,63 @@ struct DiverConfig {
         return config
     }
 
-    func save() {
-        let url = Self.configURL
-        let dir = url.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    static func sanitizeConfigValue(_ raw: String) -> String {
+        raw
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+            .replacingOccurrences(of: "\0", with: "")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    func serialized() -> String {
+        let safeTheme = Self.sanitizeConfigValue(themeID)
+        let safeIcon = Self.sanitizeConfigValue(appIconKey)
+        let safeStyle = Self.sanitizeConfigValue(iconStyleKey)
+        let safeLayout = Self.sanitizeConfigValue(layoutModeKey)
+        let safeView = Self.sanitizeConfigValue(defaultViewModeKey)
+        let safeStartupPath = Self.sanitizeConfigValue(startupPath)
+        let safeSort = Self.sanitizeConfigValue(sortKey)
+        let safeTerminal = FileOps.sanitizeAppName(terminalApp) ?? "Ghostty"
 
         var lines: [String] = [
             "# Diver configuration (~/.config/diver/config)",
             "# Ghostty-style key = value settings — press Cmd+Shift+, in Diver to hot-reload",
             "",
-            "theme = \(themeID)",
-            "app-icon = \(appIconKey)",
-            "icon-style = \(iconStyleKey)",
+            "theme = \(safeTheme)",
+            "app-icon = \(safeIcon)",
+            "icon-style = \(safeStyle)",
             "icon-size = \(Int(iconSize.rounded()))",
             "window-opacity = \(String(format: "%.2f", windowOpacity))",
-            "layout-mode = \(layoutModeKey)",
-            "default-view-mode = \(defaultViewModeKey)",
-            "startup-spaces = \(startupSpaces)",
-            "startup-path = \(startupPath)",
+            "layout-mode = \(safeLayout)",
+            "default-view-mode = \(safeView)",
+            "startup-spaces = \(min(max(startupSpaces, 1), 4))",
+            "startup-path = \(safeStartupPath.isEmpty ? "~" : safeStartupPath)",
             "show-sidebar = \(showSidebar)",
             "show-hidden = \(showHiddenFiles)",
             "show-preview = \(showPreview)",
             "show-thumbnails = \(showThumbnails)",
-            "sort-by = \(sortKey)",
+            "sort-by = \(safeSort)",
             "sort-ascending = \(sortAscending)",
-            "terminal = \(terminalApp)"
+            "terminal = \(safeTerminal)"
         ]
 
-        if !pinnedPaths.isEmpty {
+        let cleanPinned = pinnedPaths.map(Self.sanitizeConfigValue).filter { !$0.isEmpty }
+        if !cleanPinned.isEmpty {
             lines.append("")
             lines.append("# Pinned sidebar folders")
-            for path in pinnedPaths {
+            for path in cleanPinned {
                 lines.append("pinned = \(path)")
             }
         }
 
-        let output = lines.joined(separator: "\n") + "\n"
-        try? output.write(to: url, atomically: true, encoding: .utf8)
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    func save() {
+        let url = Self.configURL
+        let dir = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? serialized().write(to: url, atomically: true, encoding: .utf8)
     }
 
     private static func parseBool(_ value: String, default fallback: Bool) -> Bool {

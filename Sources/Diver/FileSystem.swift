@@ -95,40 +95,51 @@ struct FileItem: Identifiable, Hashable {
 }
 
 final class DirectoryWatcher {
+    private let queue = DispatchQueue(label: "com.mumeez.diver.directoryWatcher", qos: .utility)
     private var fileDescriptor: CInt = -1
     private var source: DispatchSourceFileSystemObject?
     private var pendingWork: DispatchWorkItem?
 
     func watch(url: URL, onChange: @escaping () -> Void) {
-        stop()
-        let fd = open(url.path, O_EVTONLY)
-        guard fd >= 0 else { return }
-        fileDescriptor = fd
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.stopLocked()
+            let fd = open(url.path, O_EVTONLY)
+            guard fd >= 0 else { return }
+            self.fileDescriptor = fd
 
-        let src = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: fd,
-            eventMask: [.write, .delete, .rename, .extend, .attrib],
-            queue: DispatchQueue.global(qos: .utility)
-        )
+            let src = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: fd,
+                eventMask: [.write, .delete, .rename, .extend, .attrib],
+                queue: self.queue
+            )
 
-        src.setEventHandler { [weak self] in
-            self?.pendingWork?.cancel()
-            let work = DispatchWorkItem {
-                onChange()
+            src.setEventHandler { [weak self] in
+                guard let self else { return }
+                self.pendingWork?.cancel()
+                let work = DispatchWorkItem {
+                    onChange()
+                }
+                self.pendingWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
             }
-            self?.pendingWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
-        }
 
-        src.setCancelHandler {
-            close(fd)
-        }
+            src.setCancelHandler {
+                close(fd)
+            }
 
-        source = src
-        src.resume()
+            self.source = src
+            src.resume()
+        }
     }
 
     func stop() {
+        queue.async { [weak self] in
+            self?.stopLocked()
+        }
+    }
+
+    private func stopLocked() {
         pendingWork?.cancel()
         pendingWork = nil
         if let src = source {
@@ -142,27 +153,52 @@ final class DirectoryWatcher {
     }
 
     deinit {
-        stop()
+        pendingWork?.cancel()
+        if let src = source {
+            src.cancel()
+        } else if fileDescriptor >= 0 {
+            close(fileDescriptor)
+        }
+    }
+}
+
+struct TransferResult {
+    var succeeded: [URL] = []
+    var failures: [(URL, String)] = []
+}
+
+enum FileOpsError: LocalizedError {
+    case invalidName(String)
+    case destinationInsideSource(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidName(let msg): return msg
+        case .destinationInsideSource(let name): return "Can't move or copy \"\(name)\" into itself."
+        }
     }
 }
 
 enum FileOps {
-    static func loadDirectory(
+    static func loadDirectoryResult(
         at url: URL,
         showHidden: Bool,
         sortBy: SortOrder = .name,
         ascending: Bool = true
-    ) -> [FileItem] {
+    ) -> Result<[FileItem], Error> {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [
             .isDirectoryKey, .isHiddenKey, .fileSizeKey, .contentModificationDateKey
         ]
-        guard let urls = try? fm.contentsOfDirectory(
-            at: url,
-            includingPropertiesForKeys: keys,
-            options: showHidden ? [] : [.skipsHiddenFiles]
-        ) else {
-            return []
+        let urls: [URL]
+        do {
+            urls = try fm.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: keys,
+                options: showHidden ? [] : [.skipsHiddenFiles]
+            )
+        } catch {
+            return .failure(error)
         }
 
         let items: [FileItem] = urls.compactMap { itemURL in
@@ -177,7 +213,7 @@ enum FileOps {
             )
         }
 
-        return items.sorted { lhs, rhs in
+        let sorted = items.sorted { lhs, rhs in
             if lhs.isDirectory != rhs.isDirectory {
                 return lhs.isDirectory && !rhs.isDirectory
             }
@@ -208,6 +244,16 @@ enum FileOps {
             }
             return ascending ? ordered : !ordered
         }
+        return .success(sorted)
+    }
+
+    static func loadDirectory(
+        at url: URL,
+        showHidden: Bool,
+        sortBy: SortOrder = .name,
+        ascending: Bool = true
+    ) -> [FileItem] {
+        (try? loadDirectoryResult(at: url, showHidden: showHidden, sortBy: sortBy, ascending: ascending).get()) ?? []
     }
 
     static func uniqueURL(in directory: URL, baseName: String, ext: String = "") -> URL {
@@ -223,36 +269,81 @@ enum FileOps {
         return candidate
     }
 
-    @discardableResult
-    static func createFolder(in directory: URL, named name: String = "Untitled Folder") -> URL? {
+    static func isValidFileName(_ name: String) -> Bool {
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty,
+              cleaned != ".",
+              cleaned != "..",
+              !cleaned.contains("/"),
+              !cleaned.contains(":"),
+              !cleaned.contains("\0") else {
+            return false
+        }
+        return true
+    }
+
+    static func isDestination(_ destinationDir: URL, sameOrInside source: URL) -> Bool {
+        let srcPath = source.resolvingSymlinksInPath().standardizedFileURL.path
+        let dstPath = destinationDir.resolvingSymlinksInPath().standardizedFileURL.path
+        if dstPath == srcPath { return true }
+        let prefix = srcPath.hasSuffix("/") ? srcPath : srcPath + "/"
+        return dstPath.hasPrefix(prefix)
+    }
+
+    static func createFolderResult(in directory: URL, named name: String = "Untitled Folder") -> Result<URL, Error> {
         let target = uniqueURL(in: directory, baseName: name)
         do {
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
-            return target
+            return .success(target)
         } catch {
-            print("Diver createFolder error: \(error.localizedDescription)")
-            return nil
+            return .failure(error)
+        }
+    }
+
+    @discardableResult
+    static func createFolder(in directory: URL, named name: String = "Untitled Folder") -> URL? {
+        try? createFolderResult(in: directory, named: name).get()
+    }
+
+    static func renameResult(url: URL, to newName: String) -> Result<URL, Error> {
+        let cleaned = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isValidFileName(cleaned) else {
+            return .failure(FileOpsError.invalidName("Invalid name \"\(cleaned)\"."))
+        }
+        if url.lastPathComponent == cleaned {
+            return .success(url)
+        }
+        let parent = url.deletingLastPathComponent()
+        let target = parent.appendingPathComponent(cleaned)
+        let fm = FileManager.default
+        do {
+            // Handle case-only rename on case-insensitive APFS
+            if url.lastPathComponent.lowercased() == cleaned.lowercased() {
+                let temp = parent.appendingPathComponent(".\(UUID().uuidString).diver-rename-tmp")
+                try fm.moveItem(at: url, to: temp)
+                do {
+                    try fm.moveItem(at: temp, to: target)
+                } catch {
+                    try? fm.moveItem(at: temp, to: url)
+                    throw error
+                }
+            } else {
+                try fm.moveItem(at: url, to: target)
+            }
+            return .success(target)
+        } catch {
+            return .failure(error)
         }
     }
 
     @discardableResult
     static func rename(url: URL, to newName: String) -> URL? {
-        let cleaned = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty, !cleaned.contains("/") else { return nil }
-        let target = url.deletingLastPathComponent().appendingPathComponent(cleaned)
-        guard target != url else { return url }
-        do {
-            try FileManager.default.moveItem(at: url, to: target)
-            return target
-        } catch {
-            print("Diver rename error: \(error.localizedDescription)")
-            return nil
-        }
+        try? renameResult(url: url, to: newName).get()
     }
 
-    static func duplicate(urls: [URL]) -> [URL] {
+    static func duplicateResult(urls: [URL]) -> TransferResult {
         let fm = FileManager.default
-        var created: [URL] = []
+        var result = TransferResult()
         for source in urls {
             let dir = source.deletingLastPathComponent()
             let ext = source.pathExtension
@@ -260,31 +351,50 @@ enum FileOps {
             let target = uniqueURL(in: dir, baseName: "\(stem) copy", ext: ext)
             do {
                 try fm.copyItem(at: source, to: target)
-                created.append(target)
+                result.succeeded.append(target)
             } catch {
-                print("Diver duplicate error: \(error.localizedDescription)")
+                result.failures.append((source, error.localizedDescription))
             }
         }
-        return created
+        return result
     }
 
-    static func trash(urls: [URL]) {
+    static func duplicate(urls: [URL]) -> [URL] {
+        duplicateResult(urls: urls).succeeded
+    }
+
+    static func trashResult(urls: [URL]) -> TransferResult {
         let fm = FileManager.default
+        var result = TransferResult()
         for url in urls {
             do {
                 try fm.trashItem(at: url, resultingItemURL: nil)
+                result.succeeded.append(url)
             } catch {
-                print("Diver trash error: \(error.localizedDescription)")
+                result.failures.append((url, error.localizedDescription))
             }
         }
+        return result
     }
 
-    static func transfer(urls: [URL], to destinationDir: URL, copy: Bool) {
+    static func trash(urls: [URL]) {
+        _ = trashResult(urls: urls)
+    }
+
+    static func transferResult(urls: [URL], to destinationDir: URL, copy: Bool) -> TransferResult {
         let fm = FileManager.default
+        var result = TransferResult()
         for source in urls {
-            guard source != destinationDir else { continue }
+            if isDestination(destinationDir, sameOrInside: source) {
+                result.failures.append((source, FileOpsError.destinationInsideSource(source.lastPathComponent).localizedDescription))
+                continue
+            }
+
             let sameParent = source.deletingLastPathComponent().standardizedFileURL == destinationDir.standardizedFileURL
-            if !copy && sameParent { continue }
+            if !copy && sameParent {
+                result.succeeded.append(source)
+                continue
+            }
 
             let ext = source.pathExtension
             let stem = ext.isEmpty ? source.lastPathComponent : source.deletingPathExtension().lastPathComponent
@@ -298,15 +408,65 @@ enum FileOps {
                 } else {
                     try fm.moveItem(at: source, to: target)
                 }
+                result.succeeded.append(source)
             } catch {
-                print("Diver transfer error: \(error.localizedDescription)")
+                result.failures.append((source, error.localizedDescription))
             }
         }
+        return result
+    }
+
+    static func transfer(urls: [URL], to destinationDir: URL, copy: Bool) {
+        _ = transferResult(urls: urls, to: destinationDir, copy: copy)
     }
 
     static func copyPathToPasteboard(_ url: URL) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.path, forType: .string)
+    }
+
+    static func sanitizeAppName(_ raw: String) -> String? {
+        var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.lowercased().hasSuffix(".app") {
+            cleaned = String(cleaned.dropLast(4))
+        }
+        guard !cleaned.isEmpty,
+              !cleaned.contains("/"),
+              !cleaned.contains("\\"),
+              !cleaned.contains(".."),
+              !cleaned.contains("\0") else {
+            return nil
+        }
+        return cleaned
+    }
+
+    private static func resolveApplicationURL(named appName: String) -> URL? {
+        guard let safeName = sanitizeAppName(appName) else { return nil }
+        let fm = FileManager.default
+        let searchDirs = [
+            URL(fileURLWithPath: "/Applications"),
+            fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications"),
+            URL(fileURLWithPath: "/System/Applications/Utilities"),
+            URL(fileURLWithPath: "/System/Applications")
+        ]
+
+        // Direct exact check first
+        for dir in searchDirs {
+            let direct = dir.appendingPathComponent("\(safeName).app")
+            if fm.fileExists(atPath: direct.path) {
+                return direct
+            }
+        }
+
+        // Case-insensitive match (e.g. "Kitty" -> "kitty.app")
+        let targetLower = "\(safeName.lowercased()).app"
+        for dir in searchDirs {
+            if let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]),
+               let match = entries.first(where: { $0.lastPathComponent.lowercased() == targetLower }) {
+                return match
+            }
+        }
+        return nil
     }
 
     static func openInTerminal(url: URL, preferredApp: String = "Ghostty") {
@@ -320,25 +480,16 @@ enum FileOps {
 
         let candidates = [preferredApp, "Ghostty", "WezTerm", "iTerm", "Terminal"]
         for appName in candidates {
-            let appPath = "/Applications/\(appName).app"
-            let sysPath = "/System/Applications/Utilities/\(appName).app"
-            let resolvedPath = FileManager.default.fileExists(atPath: appPath) ? appPath
-                : (FileManager.default.fileExists(atPath: sysPath) ? sysPath : nil)
-            if let resolvedPath {
+            if let appURL = resolveApplicationURL(named: appName) {
                 let config = NSWorkspace.OpenConfiguration()
-                NSWorkspace.shared.open(
-                    [dirURL],
-                    withApplicationAt: URL(fileURLWithPath: resolvedPath),
-                    configuration: config
-                )
+                NSWorkspace.shared.open([dirURL], withApplicationAt: appURL, configuration: config)
                 return
             }
         }
 
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        process.arguments = ["-a", "Terminal", dirURL.path]
-        try? process.run()
+        if let terminalURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") {
+            NSWorkspace.shared.open([dirURL], withApplicationAt: terminalURL, configuration: NSWorkspace.OpenConfiguration())
+        }
     }
 
     static func revealInFinder(urls: [URL]) {

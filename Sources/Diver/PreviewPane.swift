@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AVKit
+import ImageIO
 import QuickLookThumbnailing
 import Quartz
 
@@ -9,18 +10,15 @@ final class ThumbnailCache {
     static let shared = ThumbnailCache()
 
     private(set) var images: [URL: NSImage] = [:]
+    @ObservationIgnored private var insertionOrder: [URL] = []
     @ObservationIgnored private var inFlight: Set<URL> = []
 
-    func thumbnail(for url: URL, size: CGFloat = 160) -> NSImage? {
-        if let cached = images[url] {
-            return cached
-        }
-        requestThumbnail(for: url, size: size)
-        return nil
+    func cachedThumbnail(for url: URL) -> NSImage? {
+        images[url]
     }
 
-    private func requestThumbnail(for url: URL, size: CGFloat) {
-        guard !inFlight.contains(url) else { return }
+    func loadThumbnailIfNeeded(for url: URL, size: CGFloat = 160) {
+        guard images[url] == nil, !inFlight.contains(url) else { return }
         inFlight.insert(url)
 
         let scale = NSScreen.main?.backingScaleFactor ?? 2.0
@@ -37,10 +35,18 @@ final class ThumbnailCache {
                 self.inFlight.remove(url)
                 if let cgImage = representation?.cgImage {
                     let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
-                    if self.images.count > 400 {
-                        self.images.removeAll()
+                    if self.images[url] == nil {
+                        self.insertionOrder.append(url)
                     }
                     self.images[url] = nsImage
+                    if self.insertionOrder.count > 400 {
+                        let evictCount = 100
+                        let toEvict = self.insertionOrder.prefix(evictCount)
+                        for oldURL in toEvict {
+                            self.images.removeValue(forKey: oldURL)
+                        }
+                        self.insertionOrder.removeFirst(evictCount)
+                    }
                 }
             }
         }
@@ -213,7 +219,7 @@ struct PreviewInspectorView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(store.theme.sidebar)
+        .background(store.theme.sidebar.opacity(store.windowOpacity))
         .onChange(of: item?.url) { _, newURL in
             loadPreview(for: item, url: newURL)
             if let newURL {
@@ -307,16 +313,41 @@ struct PreviewInspectorView: View {
         if item.isImage {
             let targetURL = item.url
             DispatchQueue.global(qos: .userInitiated).async {
-                guard let img = NSImage(contentsOf: targetURL) else { return }
-                let dims: String?
-                if let rep = img.representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 {
-                    dims = "\(rep.pixelsWide) × \(rep.pixelsHigh)"
-                } else {
-                    dims = "\(Int(img.size.width)) × \(Int(img.size.height))"
+                var img: NSImage?
+                var dims: String?
+
+                if let source = CGImageSourceCreateWithURL(targetURL as CFURL, nil) {
+                    if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                       let w = props[kCGImagePropertyPixelWidth] as? Int,
+                       let h = props[kCGImagePropertyPixelHeight] as? Int,
+                       w > 0, h > 0 {
+                        dims = "\(w) × \(h)"
+                    }
+                    let options: [CFString: Any] = [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 1200
+                    ]
+                    if let cgImg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                        img = NSImage(cgImage: cgImg, size: NSSize(width: cgImg.width, height: cgImg.height))
+                    }
                 }
+
+                if img == nil, let fallback = NSImage(contentsOf: targetURL) {
+                    img = fallback
+                    if dims == nil {
+                        if let rep = fallback.representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 {
+                            dims = "\(rep.pixelsWide) × \(rep.pixelsHigh)"
+                        } else {
+                            dims = "\(Int(fallback.size.width)) × \(Int(fallback.size.height))"
+                        }
+                    }
+                }
+
+                guard let finalImg = img else { return }
                 DispatchQueue.main.async {
                     guard activeURL == targetURL else { return }
-                    loadedImage = img
+                    loadedImage = finalImg
                     imageDimensions = dims
                 }
             }
@@ -343,8 +374,22 @@ struct PreviewInspectorView: View {
             DispatchQueue.global(qos: .userInitiated).async {
                 guard let handle = try? FileHandle(forReadingFrom: targetURL) else { return }
                 defer { try? handle.close() }
-                let data = (try? handle.read(upToCount: 6000)) ?? Data()
-                let text = String(data: data, encoding: .utf8)
+                let maxBytes = 6000
+                var data = (try? handle.read(upToCount: maxBytes)) ?? Data()
+                let truncated = data.count == maxBytes
+                // Avoid splitting a multi-byte UTF-8 sequence at the buffer boundary
+                if truncated {
+                    while let last = data.last, (last & 0b1100_0000) == 0b1000_0000 {
+                        data.removeLast()
+                    }
+                    if let last = data.last, (last & 0b1100_0000) == 0b1100_0000 {
+                        data.removeLast()
+                    }
+                }
+                var text = String(decoding: data, as: UTF8.self)
+                if truncated {
+                    text += "\n…"
+                }
                 DispatchQueue.main.async {
                     guard activeURL == targetURL else { return }
                     textSnippet = text
