@@ -19,17 +19,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     }
 }
 
-enum ThemeFilter: String, CaseIterable, Identifiable {
-    case all = "All"
-    case dark = "Dark"
-    case light = "Light"
-    var id: String { rawValue }
-}
-
 struct SettingsView: View {
     @Bindable var store: DiverStore
     @State private var selectedTab: SettingsTab = .general
-    @State private var themeFilter: ThemeFilter = .all
     @State private var showResetConfirmation: Bool = false
 
     var body: some View {
@@ -258,6 +250,16 @@ struct SettingsView: View {
                         .tint(store.theme.accent)
                         .onChange(of: store.showThumbnails) { _, _ in store.saveConfig() }
                 }
+
+                Divider().overlay(store.theme.border)
+
+                settingRow("Return Key Renames (Finder Style)", subtitle: "Press Return to rename (⌘O / ⌘↓ to open). F2 always renames.") {
+                    Toggle("", isOn: $store.returnKeyRenames)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(store.theme.accent)
+                        .onChange(of: store.returnKeyRenames) { _, _ in store.saveConfig() }
+                }
             }
 
             settingsCard {
@@ -311,58 +313,31 @@ struct SettingsView: View {
 
     // MARK: - Appearance & Themes
 
-    private var filteredThemes: [DiverTheme] {
-        switch themeFilter {
-        case .all: return DiverTheme.all
-        case .dark: return DiverTheme.darkThemes
-        case .light: return DiverTheme.lightThemes
-        }
-    }
-
     private var appearanceTab: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                header("Themes & Style", subtitle: "12 dark themes + 5 light themes, plus Ghostty-style glass opacity.")
-                Spacer()
-                Picker("", selection: $themeFilter) {
-                    ForEach(ThemeFilter.allCases) { f in
-                        Text(f.rawValue).tag(f)
+            header("Themes & Style", subtitle: "Curated dark & light palettes with Ghostty-style glass opacity.")
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("DARK")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(store.theme.textSecondary)
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                    ForEach(DiverTheme.darkThemes) { t in
+                        themeCard(t)
                     }
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 170)
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
-                ForEach(filteredThemes) { t in
-                    let isSelected = t.id == store.theme.id
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.15)) { store.setTheme(t) }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 5) {
-                                Circle().fill(t.accent).frame(width: 10, height: 10)
-                                Circle().fill(t.folderAccent).frame(width: 10, height: 10)
-                                Circle().fill(t.textPrimary).frame(width: 10, height: 10)
-                                Spacer()
-                                Text(t.isLight ? "LIGHT" : "DARK")
-                                    .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(t.textSecondary)
-                            }
-                            Text(t.name)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(t.textPrimary)
-                                .lineLimit(1)
-                        }
-                        .padding(10)
-                        .background(t.background)
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9)
-                                .stroke(isSelected ? t.accent : t.border, lineWidth: isSelected ? 2 : 1)
-                        )
+            VStack(alignment: .leading, spacing: 10) {
+                Text("LIGHT")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(store.theme.textSecondary)
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                    ForEach(DiverTheme.lightThemes) { t in
+                        themeCard(t)
                     }
-                    .buttonStyle(.plain)
                 }
             }
 
@@ -398,11 +373,44 @@ struct SettingsView: View {
         }
     }
 
+    private func themeCard(_ t: DiverTheme) -> some View {
+        let isSelected = t.id == store.theme.id
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) { store.setTheme(t) }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 5) {
+                    Circle().fill(t.accent).frame(width: 10, height: 10)
+                    Circle().fill(t.folderAccent).frame(width: 10, height: 10)
+                    Circle().fill(t.textPrimary).frame(width: 10, height: 10)
+                    Spacer()
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(t.accent)
+                    }
+                }
+                Text(t.name)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(t.textPrimary)
+                    .lineLimit(1)
+            }
+            .padding(10)
+            .background(t.background)
+            .clipShape(RoundedRectangle(cornerRadius: 9))
+            .overlay(
+                RoundedRectangle(cornerRadius: 9)
+                    .stroke(isSelected ? t.accent : t.border, lineWidth: isSelected ? 2 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - App Icon Picker (Rex-style)
 
     private var appIconTab: some View {
         VStack(alignment: .leading, spacing: 18) {
-            header("App Icon", subtitle: "Pick your Diver app icon — updates Dock & Applications immediately and persists to config.")
+            header("App Icon", subtitle: "Pick your Diver Dock icon — updates immediately and persists to config.")
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                 ForEach(AppIconVariant.allCases) { variant in
@@ -422,22 +430,15 @@ struct SettingsView: View {
                                     .frame(width: 96, height: 96)
                             }
 
-                            VStack(spacing: 3) {
-                                HStack(spacing: 5) {
-                                    Text(variant.name)
-                                        .font(.callout.weight(.semibold))
-                                        .foregroundStyle(store.theme.textPrimary)
-                                    if isSelected {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.caption)
-                                            .foregroundStyle(store.theme.accent)
-                                    }
+                            HStack(spacing: 5) {
+                                Text(variant.name)
+                                    .font(.callout.weight(.semibold))
+                                    .foregroundStyle(store.theme.textPrimary)
+                                if isSelected {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(store.theme.accent)
                                 }
-                                Text(variant.subtitle)
-                                    .font(.caption2)
-                                    .foregroundStyle(store.theme.textSecondary)
-                                    .multilineTextAlignment(.center)
-                                    .lineLimit(2)
                             }
                         }
                         .padding(14)
@@ -466,7 +467,9 @@ struct SettingsView: View {
         ("⌘⇧↩", "Zoom / Unzoom Active Space"),
         ("⌘⇧M", "Cycle Dwindle / Scroll / Float"),
         ("⌘- / ⌘=", "Narrow / Widen Column (Scroll Mode)"),
-        ("⌘W", "Close Active Space"),
+        ("⌘W", "Close Active Space (or Window on Last Space)"),
+        ("⌘⌥← / → / ↑ / ↓", "Focus Adjacent Space (Dwindle / Scroll / Float)"),
+        ("⌘⌥⇧← / → / ↑ / ↓", "Move / Swap Space with Neighbor"),
         ("⌘⇧[ / ]", "Previous / Next Space"),
         ("⌘[ / ]", "Back / Forward"),
         ("⌘↑ / ⌫", "Go to Enclosing Folder"),
@@ -475,6 +478,12 @@ struct SettingsView: View {
         ("⌘⇧P", "Toggle Preview Inspector"),
         ("⌘⇧.", "Toggle Hidden Files (Dotfiles)"),
         ("Space", "Native QuickLook Preview"),
+        ("F2", "Rename Selected Item"),
+        ("⌘O / ⌘↓", "Open Selected Item"),
+        ("⌘Z / ⌘⇧Z", "Undo / Redo File Operation"),
+        ("⌘C / ⌘X / ⌘V", "Copy / Cut / Paste"),
+        ("⌘⌥V", "Move Copied Items Here (Finder Style)"),
+        ("⌘⌫", "Move Selected Items to Trash"),
         ("⌘⇧N", "New Folder"),
         ("⌘⇧T", "Open in Preferred Terminal")
     ]

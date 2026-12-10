@@ -582,39 +582,11 @@ func drawColorfulOversizedMask(
     ctx.restoreGState()
 }
 
-// MARK: - Render All 6 Icons
+// MARK: - Render Final 4 Icons
 
 let swanDiverMask = loadSwanDiverMask()
 
-// 1. Swan Dive · Ocean (DiverIcon.png)
-do {
-    let ctx = makeContext()
-    drawSquircleBackground(
-        ctx,
-        style: .linearGradient(
-            colors: [rgba(0x28D1FA), rgba(0x45A6F5), rgba(0x706AE2)],
-            start: CGPoint(x: iconRect.minX, y: iconRect.minY),
-            end: CGPoint(x: iconRect.maxX, y: iconRect.maxY)
-        )
-    )
-
-    drawSculptedSwanDiver(
-        ctx,
-        mask: swanDiverMask,
-        center: CGPoint(x: 516, y: 504),
-        targetWidth: 740,
-        rotationDegrees: 10,
-        fillColors: [rgba(0x1E385D), rgba(0x0D192E)],
-        shadowColor: rgba(0x0B1528, 0.30),
-        shadowOffset: CGSize(width: 0, height: -10),
-        shadowBlur: 18
-    )
-
-    drawSquircleRim(ctx, color: rgba(0xFFFFFF, 0.25), lineWidth: 2)
-    savePNG(ctx, to: "DiverIcon.png")
-}
-
-// 2. Swan Dive · Eldritch (DiverIcon-Eldritch.png)
+// 1. Swan Dive · Eldritch (DiverIcon-Eldritch.png)
 do {
     let ctx = makeContext()
     drawSquircleBackground(
@@ -642,34 +614,7 @@ do {
     savePNG(ctx, to: "DiverIcon-Eldritch.png")
 }
 
-// 3. Scuba Helmet · Coral (DiverIcon-HelmetCoral.png)
-do {
-    let ctx = makeContext()
-    drawSquircleBackground(
-        ctx,
-        style: .linearGradient(
-            colors: [rgba(0x16CCF5), rgba(0x88B9D6), rgba(0xF2848E)],
-            start: CGPoint(x: iconRect.minX, y: iconRect.midY),
-            end: CGPoint(x: iconRect.maxX, y: iconRect.midY)
-        )
-    )
-
-    let navy = rgba(0x1B2B45)
-    drawSolidHelmet(
-        ctx,
-        center: CGPoint(x: 512, y: 496),
-        radius: 256,
-        lineWidth: 50,
-        strokeColor: navy,
-        glowColor: rgba(0x0B1528, 0.14),
-        glowBlur: 14
-    )
-
-    drawSquircleRim(ctx, color: rgba(0xFFFFFF, 0.28), lineWidth: 2)
-    savePNG(ctx, to: "DiverIcon-HelmetCoral.png")
-}
-
-// 4. Scuba Helmet · Abyssal (DiverIcon-HelmetAbyssal.png)
+// 2. Scuba Helmet · Abyssal (DiverIcon-HelmetAbyssal.png)
 do {
     let ctx = makeContext()
     drawSquircleBackground(

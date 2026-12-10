@@ -9,10 +9,9 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-v0.2.1--alpha-37F499?style=flat-square&labelColor=171928" alt="Alpha Status" />
+  <img src="https://img.shields.io/badge/status-v0.2.2--beta-37F499?style=flat-square&labelColor=171928" alt="Beta Status" />
   <img src="https://img.shields.io/badge/platform-macOS%2014%2B-04D1F9?style=flat-square&labelColor=171928" alt="macOS 14+" />
   <img src="https://img.shields.io/badge/swift-5.9%2B-orange?style=flat-square&labelColor=171928" alt="Swift 5.9+" />
-  <img src="https://img.shields.io/badge/built%20with-Gemini%20Neon-A855F7?style=flat-square&labelColor=171928" alt="Built with Gemini Neon" />
   <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square&labelColor=171928" alt="MIT License" />
 </p>
 
@@ -42,9 +41,9 @@ macOS Finder hasn't meaningfully evolved in years, and most third-party replacem
 
 - **Zero Electron, zero web views** — instant startup and native macOS performance.
 - **Built-in workspace tiling** — split folders in a true **Hyprland Dwindle** spiral, slide through a **Niri-style Scroll** strip, or arrange **Floating** panes.
-- **Crafted to match your setup** — 17 built-in dark & light themes, 6 text-free app icons that sync across your Dock and `/Applications`, translucent window opacity, and a clean `~/.config/diver/config` file you can hot-reload live.
+- **Crafted to match your setup** — 8 curated dark & light themes, 4 text-free Dock app icons, translucent window opacity, and a clean `~/.config/diver/config` file you can hot-reload live.
 
-> **Note:** Diver is currently in **Alpha (`v0.2.1-alpha`)**. Core navigation, tiling, media preview, and file operations work great for daily testing, and feedback or feature requests are always welcome!
+> **Note:** Diver is currently in **Beta (`v0.2.2-beta`)**. Core navigation, tiling, media preview, and file operations work great for daily testing, and feedback or feature requests are always welcome!
 
 ---
 
@@ -66,28 +65,30 @@ macOS Finder hasn't meaningfully evolved in years, and most third-party replacem
 - **Native QuickLook (`Space`):** Instant macOS QuickLook modal synced to your selection.
 
 ### Daily-Driver File Operations
-- **Context Menus & Shortcuts:** New Folder (`⌘⇧N`), Inline Rename, Duplicate (`⌘D`), Copy / Cut / Paste (`⌘C` / `⌘X` / `⌘V`) across spaces, Move to Trash (`⌘⌫`), Copy Path, Pin Folder to Sidebar, Reveal in Finder, and Open in Terminal (`⌘⇧T` — supports Ghostty, Rex, Kitty, WezTerm, iTerm, Terminal).
+- **Async File Engine, Progress HUD & Conflict Dialog:** Copy, move, duplicate, and trash run off the main thread with a cancellable progress HUD and a Replace / Keep Both / Skip conflict prompt (with Apply to All).
+- **Undo / Redo (`⌘Z` / `⌘⇧Z`):** Full undo/redo stack for move, rename, and trash operations.
+- **Multi-Select & Multi-File Drag/Drop:** Rubber-band marquee drag selection in both Grid and List views, anchored `⇧+Click` range selection, `⌘+Click` toggling, `⇧+Arrows`, multi-file drag & drop across panes/folders/sidebar/breadcrumbs, and full multi-file Cut (`⌘X`), Copy (`⌘C`), Paste (`⌘V`), Finder-style Move (`⌘⌥V`), Duplicate (`⌘D`), and Trash (`⌘⌫`).
+- **Context Menus & Shortcuts:** New Folder (`⌘⇧N`), Inline Rename (`F2`, plus optional Finder-style `Return` to rename), Copy Path, Pin Folder to Sidebar, Reveal in Finder, and Open in Terminal (`⌘⇧T` — supports Ghostty, Rex, Kitty, WezTerm, iTerm, Terminal).
 - **Hidden Files Toggle:** `⌘⇧.` or the toolbar eye button (persisted to config).
-- **Multi-Select & Keyboard Navigation:** `Click`, `⌘+Click`, `⇧+Click`, `⌘A`, Arrow keys, `Return` to open, `Backspace` / `⌘↑` to parent folder.
-- **Live Directory Watching:** Automatically refreshes panes when external apps create, rename, or delete files.
+- **Live Directory Watching & CLI Launcher:** Automatically refreshes panes on external changes, and includes a `diver` CLI launcher (`diver .` or `diver ~/Downloads`).
 - **Command Palette & Fuzzy Jump (`⌘K`):** Jump to subfolders, recent/pinned directories, switch themes, or run any action from one fast overlay.
 
 ### Themes, Icons & Ghostty-Style Config
-- **17 Built-In Themes:**
-  - *Dark (12):* Eldritch, Abyssal Diver, Catppuccin Mocha, Dracula, Rosé Pine, Tokyo Night, Kanagawa Wave, Gruvbox Dark, Nord, Everforest Dark, Oxocarbon, Vesper.
-  - *Light (5):* Catppuccin Latte, Rosé Pine Dawn, Tokyo Night Day, Gruvbox Light, Abyssal Daylight.
-- **6 Text-Free App Icons** (switchable live in **Settings → App Icon**, synced to both the Dock and `/Applications/Diver.app`):
-  - Swan Dive · Ocean, Swan Dive · Eldritch, Scuba Helmet · Coral, Scuba Helmet · Abyssal, Diver Mask · Dark, Diver Mask · Light.
+- **8 Curated Themes:**
+  - *Dark (5):* Abyssal Diver (default), Eldritch, Catppuccin Mocha, Rosé Pine, Vesper.
+  - *Light (3):* Abyssal Daylight, Rosé Pine Dawn, Catppuccin Latte.
+- **4 Text-Free App Icons** (switchable live in **Settings → App Icon**):
+  - Diver Mask · Dark (default), Diver Mask · Light, Swan Dive · Eldritch, Scuba Helmet · Abyssal.
 - **Ghostty-Style Config (`~/.config/diver/config`):** Human-readable `key = value` config with live hot-reload (`⌘⇧,`) and a full GUI **Settings** panel (`⌘,`).
 
 ---
 
-## Installing & Running the Alpha
+## Installing & Running the Beta
 
 ### Option 1: Download Prebuilt `Diver.app` (Apple Silicon · No Xcode Needed)
-1. Grab **`Diver-v0.2.1-alpha-macOS-arm64.zip`** from the [**Latest Alpha Release**](https://github.com/mumeez/Diver/releases/tag/v0.2.1-alpha).
+1. Grab the latest Apple Silicon `.zip` from the [**Releases page**](https://github.com/mumeez/Diver/releases).
 2. Unzip and drag **`Diver.app`** into `/Applications`.
-3. Since this alpha build is ad-hoc signed (not yet Apple-notarized), clear the quarantine attribute once before opening:
+3. Since this pre-notarization beta build is ad-hoc signed, clear the quarantine attribute once before opening:
    ```bash
    xattr -cr /Applications/Diver.app
    ```
@@ -107,6 +108,14 @@ swift run
 > ```bash
 > SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk swift run
 > ```
+
+### Install the `diver` CLI Launcher
+After placing `Diver.app` in `/Applications`, symlink the bundled CLI script into your `PATH`:
+```bash
+ln -sf /Applications/Diver.app/Contents/Resources/diver /usr/local/bin/diver
+diver .
+diver ~/Downloads
+```
 
 ### Build Standalone `Diver.app` Yourself
 ```bash
@@ -128,7 +137,7 @@ This builds a release binary, bundles `dist/Diver.app` with all icons, and outpu
 | `⌘⇧↩` | Zoom / Unzoom Active Space |
 | `⌘⇧M` | Cycle Dwindle / Scroll / Float |
 | `⌘-` / `⌘=` | Narrow / Widen Column (Scroll Mode) |
-| `⌘W` | Close Active Space |
+| `⌘W` | Close Active Space (or Window on Last Space) |
 | `⌘⇧[` / `⌘⇧]` | Previous / Next Space |
 | `⌘[` / `⌘]` | Back / Forward |
 | `⌘↑` or `⌫` | Enclosing Folder |
@@ -137,6 +146,12 @@ This builds a release binary, bundles `dist/Diver.app` with all icons, and outpu
 | `⌘⇧P` | Toggle Preview Inspector |
 | `⌘⇧.` | Toggle Hidden Files (Dotfiles) |
 | `Space` | Native QuickLook Preview |
+| `F2` | Rename Selected Item |
+| `⌘O` / `⌘↓` | Open Selected Item |
+| `⌘Z` / `⌘⇧Z` | Undo / Redo File Operation |
+| `⌘C` / `⌘X` / `⌘V` | Copy / Cut / Paste |
+| `⌘⌥V` | Move Copied Items Here (Finder Style) |
+| `⌘⌫` | Move Selected Items to Trash |
 | `⌘⇧N` | New Folder |
 | `⌘⇧T` | Open in Preferred Terminal |
 
@@ -147,10 +162,10 @@ This builds a release binary, bundles `dist/Diver.app` with all icons, and outpu
 Diver automatically generates `~/.config/diver/config` on first launch. Edit it in your favorite editor and press **`⌘⇧,`** to reload live:
 
 ```ini
-theme = eldritch
+theme = abyssal-diver
 app-icon = mask-dark
 icon-style = tinted
-icon-size = 52
+icon-size = 48
 window-opacity = 1.00
 layout-mode = dwindle
 default-view-mode = grid
@@ -162,6 +177,7 @@ show-preview = true
 show-thumbnails = true
 sort-by = name
 sort-ascending = true
+return-key-renames = false
 terminal = Ghostty
 ```
 
@@ -169,7 +185,7 @@ terminal = Ghostty
 
 ## Requesting Features & Reporting Bugs
 
-Since Diver is in **Alpha**, your feedback directly shapes what gets built next:
+Since Diver is in **Beta**, your feedback directly shapes what gets built next:
 - **Found a bug?** Open a [**Bug Report**](https://github.com/mumeez/Diver/issues/new?template=bug_report.yml).
 - **Want a feature or theme?** Open a [**Feature Request**](https://github.com/mumeez/Diver/issues/new?template=feature_request.yml).
 - **Track progress:** Check the [**Issues**](https://github.com/mumeez/Diver/issues) tab to see what's planned and upvote ideas with a 👍.
@@ -181,20 +197,15 @@ Since Diver is in **Alpha**, your feedback directly shapes what gets built next:
 - [ ] Apple-notarized `.app` bundle & Homebrew Cask (`brew install --cask diver`)
 - [ ] Named Workspaces / Tabs (`1`–`9`) with independent Dwindle trees
 - [ ] Session save & restore (`restore-session = true`)
-- [ ] CLI launcher (`diver .` / `diver ~/Downloads`)
+- [x] CLI launcher (`diver .` / `diver ~/Downloads`)
+- [x] Async file operations with conflict resolution & undo/redo (`⌘Z` / `⌘⇧Z`)
 - [ ] Custom keybind remapping in `~/.config/diver/config`
-- [ ] Git status badges & undo/redo for file operations
-
----
-
-## Built with Gemini Neon
-
-Diver is designed, directed, and tested by [@mumeez](https://github.com/mumeez), with the application code and icon generator built collaboratively using **Gemini Neon**.
-
-Also check out its sibling app: [**Seeker**](https://github.com/mumeez/Seeker) — a calm, e-ink-inspired native macOS Markdown editor & EPUB e-reader.
+- [ ] Git status badges
 
 ---
 
 ## License
 
 MIT © [mumeez](https://github.com/mumeez)
+
+<sub>Created by [@mumeez](https://github.com/mumeez) with collaborative engineering from Gemini Neon. Also check out sibling app [Seeker](https://github.com/mumeez/Seeker).</sub>

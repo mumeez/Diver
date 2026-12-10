@@ -3,12 +3,73 @@ import AppKit
 import UniformTypeIdentifiers
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    var onOpenURLs: (([URL]) -> Void)? {
+        didSet {
+            guard let handler = onOpenURLs, !pendingOpenURLs.isEmpty else { return }
+            let queued = pendingOpenURLs
+            pendingOpenURLs.removeAll()
+            DispatchQueue.main.async {
+                handler(queued)
+            }
+        }
+    }
+    private var pendingOpenURLs: [URL] = []
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         let cfg = DiverConfig.load()
-        let icon = AppIconVariant(rawValue: cfg.appIconKey) ?? .swanOcean
+        let icon = AppIconVariant.find(id: cfg.appIconKey) ?? .maskDark
         icon.applyToDock()
+
+        let cliURLs = Self.resolveCLIArguments(Array(CommandLine.arguments.dropFirst()))
+        if !cliURLs.isEmpty {
+            deliverOpenURLs(cliURLs)
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        deliverOpenURLs(urls)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func deliverOpenURLs(_ urls: [URL]) {
+        let valid = urls.filter { $0.isFileURL }
+        guard !valid.isEmpty else { return }
+        if let handler = onOpenURLs {
+            DispatchQueue.main.async {
+                handler(valid)
+            }
+        } else {
+            pendingOpenURLs.append(contentsOf: valid)
+        }
+    }
+
+    static func resolveCLIArguments(_ args: [String], currentDirectory: String = FileManager.default.currentDirectoryPath) -> [URL] {
+        var resolved: [URL] = []
+        var skipNext = false
+        for arg in args {
+            if skipNext {
+                skipNext = false
+                continue
+            }
+            if arg == "-NSDocumentRevisionsDebugMode" || arg == "-ApplePersistenceIgnoreState" {
+                skipNext = true
+                continue
+            }
+            if arg.hasPrefix("-") { continue }
+            let expanded = (arg as NSString).expandingTildeInPath
+            let url: URL
+            if expanded.hasPrefix("/") {
+                url = URL(fileURLWithPath: expanded).standardizedFileURL
+            } else {
+                url = URL(fileURLWithPath: currentDirectory).appendingPathComponent(expanded).standardizedFileURL
+            }
+            if FileManager.default.fileExists(atPath: url.path) {
+                resolved.append(url)
+            }
+        }
+        return resolved
     }
 }
 
@@ -51,7 +112,7 @@ struct DiverApp: App {
 
     var body: some Scene {
         WindowGroup {
-            MainWindowView(store: store)
+            MainWindowView(store: store, appDelegate: appDelegate)
                 .frame(minWidth: 960, minHeight: 600)
                 .preferredColorScheme(store.theme.isLight ? .light : .dark)
         }
@@ -109,9 +170,14 @@ struct DiverApp: App {
                 .keyboardShortcut("-", modifiers: .command)
                 .disabled(store.layoutMode != .scroll)
 
-                Button("Close Active Space") { store.closePane(store.focusedPaneID) }
-                    .keyboardShortcut("w", modifiers: .command)
-                    .disabled(store.paneCount <= 1)
+                Button(store.paneCount > 1 ? "Close Active Space" : "Close Window") {
+                    if store.paneCount > 1 {
+                        store.closePane(store.focusedPaneID)
+                    } else {
+                        NSApp.keyWindow?.performClose(nil)
+                    }
+                }
+                .keyboardShortcut("w", modifiers: .command)
 
                 Divider()
 
@@ -153,6 +219,9 @@ struct DiverApp: App {
                 Button("Edit Path") { store.isEditingPath = true }
                     .keyboardShortcut("l", modifiers: .command)
 
+                Button("Filter Current Space") { store.focusFilterTrigger += 1 }
+                    .keyboardShortcut("f", modifiers: .command)
+
                 Divider()
 
                 Button("Toggle Sidebar") {
@@ -179,9 +248,95 @@ struct DiverApp: App {
                 .keyboardShortcut(".", modifiers: [.command, .shift])
             }
 
+            CommandMenu("Spaces") {
+                Button("Focus Pane Left") {
+                    withAnimation(.easeOut(duration: 0.14)) { store.focusPane(direction: .left) }
+                }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                .disabled(store.paneCount <= 1)
+
+                Button("Focus Pane Right") {
+                    withAnimation(.easeOut(duration: 0.14)) { store.focusPane(direction: .right) }
+                }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                .disabled(store.paneCount <= 1)
+
+                Button("Focus Pane Up") {
+                    withAnimation(.easeOut(duration: 0.14)) { store.focusPane(direction: .up) }
+                }
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                .disabled(store.paneCount <= 1)
+
+                Button("Focus Pane Down") {
+                    withAnimation(.easeOut(duration: 0.14)) { store.focusPane(direction: .down) }
+                }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                .disabled(store.paneCount <= 1)
+
+                Divider()
+
+                Button("Move / Swap Pane Left") {
+                    withAnimation(.spring(duration: 0.22)) { store.swapFocusedPane(direction: .left) }
+                }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option, .shift])
+                .disabled(store.paneCount <= 1)
+
+                Button("Move / Swap Pane Right") {
+                    withAnimation(.spring(duration: 0.22)) { store.swapFocusedPane(direction: .right) }
+                }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option, .shift])
+                .disabled(store.paneCount <= 1)
+
+                Button("Move / Swap Pane Up") {
+                    withAnimation(.spring(duration: 0.22)) { store.swapFocusedPane(direction: .up) }
+                }
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option, .shift])
+                .disabled(store.paneCount <= 1)
+
+                Button("Move / Swap Pane Down") {
+                    withAnimation(.spring(duration: 0.22)) { store.swapFocusedPane(direction: .down) }
+                }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option, .shift])
+                .disabled(store.paneCount <= 1)
+            }
+
             CommandMenu("File Ops") {
+                Button(store.undoMenuTitle) {
+                    if isTextInputFocused() {
+                        NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+                    } else {
+                        store.undo()
+                    }
+                }
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(!isTextInputFocused() && !store.canUndo)
+
+                Button(store.redoMenuTitle) {
+                    if isTextInputFocused() {
+                        NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+                    } else {
+                        store.redo()
+                    }
+                }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(!isTextInputFocused() && !store.canRedo)
+
+                Divider()
+
                 Button("New Folder") { store.createNewFolder() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
+
+                Button("Open Selected") {
+                    if let item = store.focusedPane.primarySelectedItem {
+                        if item.isDirectory {
+                            store.navigateFocused(to: item.url)
+                        } else {
+                            NSWorkspace.shared.open(item.url)
+                        }
+                    }
+                }
+                .keyboardShortcut("o", modifiers: .command)
+                .disabled(store.focusedPane.primarySelectedItem == nil)
 
                 Button("Rename") {
                     if let item = store.focusedPane.primarySelectedItem {
@@ -223,6 +378,14 @@ struct DiverApp: App {
                 }
                 .keyboardShortcut("v", modifiers: .command)
 
+                Button("Move Items Here") {
+                    if !isTextInputFocused() {
+                        store.paste(forceMove: true)
+                    }
+                }
+                .keyboardShortcut("v", modifiers: [.command, .option])
+                .disabled(!store.canPasteFiles)
+
                 Button("Select All") {
                     if isTextInputFocused() {
                         NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
@@ -250,6 +413,7 @@ struct DiverApp: App {
 
 struct MainWindowView: View {
     @Bindable var store: DiverStore
+    let appDelegate: AppDelegate
     @State private var keyMonitor: Any?
 
     var body: some View {
@@ -281,6 +445,12 @@ struct MainWindowView: View {
                             .frame(width: 270)
                     }
                 }
+
+                Rectangle()
+                    .fill(store.theme.border)
+                    .frame(height: 1)
+
+                WindowStatusBarView(store: store)
             }
             .background(store.theme.background.opacity(store.windowOpacity))
             .foregroundStyle(store.theme.textPrimary)
@@ -293,6 +463,20 @@ struct MainWindowView: View {
             if store.showSettings {
                 SettingsView(store: store)
                     .transition(.opacity)
+            }
+
+            if let op = store.activeOperation {
+                FileOperationHUDView(operation: op, theme: store.theme) {
+                    store.cancelActiveOperation()
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            if let conflict = store.pendingConflict {
+                FileConflictDialogView(conflict: conflict, theme: store.theme) { resolution, applyToAll in
+                    store.resolveConflict(resolution, applyToAll: applyToAll)
+                }
+                .transition(.opacity)
             }
 
             if let toast = store.toastMessage {
@@ -325,14 +509,39 @@ struct MainWindowView: View {
             }
         }
         .animation(.easeOut(duration: 0.18), value: store.toastMessage)
+        .animation(.easeOut(duration: 0.18), value: store.activeOperation != nil)
+        .animation(.easeOut(duration: 0.15), value: store.pendingConflict != nil)
         .background(WindowTranslucencyBridge(opacity: store.windowOpacity))
-        .onAppear { installKeyMonitor() }
+        .onAppear {
+            appDelegate.onOpenURLs = { urls in
+                store.openExternalURLs(urls)
+            }
+            installKeyMonitor()
+        }
         .onDisappear { removeKeyMonitor() }
+    }
+
+    private func openSelectedItem() {
+        if let item = store.focusedPane.primarySelectedItem {
+            if item.isDirectory {
+                store.navigateFocused(to: item.url)
+            } else {
+                NSWorkspace.shared.open(item.url)
+            }
+        }
     }
 
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // Let conflict dialog handle Escape
+            if store.pendingConflict != nil {
+                if event.keyCode == 53 {
+                    store.resolveConflict(.cancel, applyToAll: false)
+                    return nil
+                }
+                return event
+            }
             // Let text inputs, command palette, settings, and rename fields handle keys normally
             if store.showCommandPalette || store.showSettings || store.isEditingPath || store.renamingURL != nil {
                 return event
@@ -342,7 +551,41 @@ struct MainWindowView: View {
                 return event
             }
 
-            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let rawMods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            // Ignore .function / .numericPad flags that macOS attaches to arrow & F-keys
+            let mods = rawMods.subtracting([.function, .numericPad])
+
+            // Cmd+Down -> Open selected (Finder-style)
+            if mods == .command && event.keyCode == 125 {
+                if store.focusedPane.primarySelectedItem != nil {
+                    openSelectedItem()
+                    return nil
+                }
+            }
+
+            // Arrow keys (with optional Shift to extend selection)
+            if mods.isEmpty || mods == .shift {
+                let extending = mods.contains(.shift)
+                switch event.keyCode {
+                case 126: // Up arrow
+                    let cols = store.gridColumnCount(for: store.focusedPane)
+                    store.focusedPane.moveSelection(delta: -cols, extending: extending)
+                    return nil
+                case 125: // Down arrow
+                    let cols = store.gridColumnCount(for: store.focusedPane)
+                    store.focusedPane.moveSelection(delta: cols, extending: extending)
+                    return nil
+                case 123: // Left arrow
+                    store.focusedPane.moveSelection(delta: -1, extending: extending)
+                    return nil
+                case 124: // Right arrow
+                    store.focusedPane.moveSelection(delta: 1, extending: extending)
+                    return nil
+                default:
+                    break
+                }
+            }
+
             guard mods.isEmpty else { return event }
 
             switch event.keyCode {
@@ -352,26 +595,17 @@ struct MainWindowView: View {
                     QuickLookCoordinator.shared.toggle(urls: urls)
                     return nil
                 }
-            case 126: // Up arrow
-                let cols = store.gridColumnCount(for: store.focusedPane)
-                store.focusedPane.moveSelection(delta: -cols)
-                return nil
-            case 125: // Down arrow
-                let cols = store.gridColumnCount(for: store.focusedPane)
-                store.focusedPane.moveSelection(delta: cols)
-                return nil
-            case 123: // Left arrow
-                store.focusedPane.moveSelection(delta: -1)
-                return nil
-            case 124: // Right arrow
-                store.focusedPane.moveSelection(delta: 1)
-                return nil
-            case 36: // Return -> Open selected
+            case 120: // F2 -> Rename selected
                 if let item = store.focusedPane.primarySelectedItem {
-                    if item.isDirectory {
-                        store.navigateFocused(to: item.url)
+                    store.beginRename(url: item.url)
+                    return nil
+                }
+            case 36: // Return -> Open selected or Rename (if Finder-style returnKeyRenames enabled)
+                if let item = store.focusedPane.primarySelectedItem {
+                    if store.returnKeyRenames {
+                        store.beginRename(url: item.url)
                     } else {
-                        NSWorkspace.shared.open(item.url)
+                        openSelectedItem()
                     }
                     return nil
                 }
@@ -382,6 +616,11 @@ struct MainWindowView: View {
                     ascending: store.sortAscending
                 )
                 return nil
+            case 53: // Escape -> Clear selection
+                if !store.focusedPane.selectedIDs.isEmpty {
+                    store.focusedPane.clearSelection()
+                    return nil
+                }
             default:
                 break
             }
@@ -400,14 +639,15 @@ struct MainWindowView: View {
 struct TopToolbarView: View {
     @Bindable var store: DiverStore
     @State private var pathInput: String = ""
-    @State private var showAppearancePopover = false
     @FocusState private var isPathFocused: Bool
+    @FocusState private var isFilterFocused: Bool
 
     var body: some View {
         let pane = store.focusedPane
         HStack(spacing: 8) {
             Spacer().frame(width: 68)
 
+            // 1. Sidebar toggle
             Button {
                 withAnimation(.easeOut(duration: 0.15)) {
                     store.showSidebar.toggle()
@@ -419,6 +659,7 @@ struct TopToolbarView: View {
             .help("Toggle Sidebar (⌘B)")
             .buttonStyle(DiverIconButtonStyle(theme: store.theme, isActive: store.showSidebar))
 
+            // 2. Back / Forward
             HStack(spacing: 2) {
                 Button {
                     pane.goBack(showHidden: store.showHiddenFiles, sortBy: store.sortOrder, ascending: store.sortAscending)
@@ -426,6 +667,7 @@ struct TopToolbarView: View {
                     Image(systemName: "chevron.left")
                 }
                 .disabled(!pane.canGoBack)
+                .help("Back (⌘[)")
                 .buttonStyle(DiverIconButtonStyle(theme: store.theme))
 
                 Button {
@@ -434,9 +676,11 @@ struct TopToolbarView: View {
                     Image(systemName: "chevron.right")
                 }
                 .disabled(!pane.canGoForward)
+                .help("Forward (⌘])")
                 .buttonStyle(DiverIconButtonStyle(theme: store.theme))
             }
 
+            // 3. Breadcrumb / Path editor
             if store.isEditingPath {
                 TextField("Path...", text: $pathInput)
                     .textFieldStyle(.plain)
@@ -467,66 +711,159 @@ struct TopToolbarView: View {
                     store.navigate(pane, to: target)
                 } onEditRequest: {
                     store.isEditingPath = true
+                } onDropURLs: { urls, destination in
+                    let copy = NSEvent.modifierFlags.contains(.option)
+                    store.transferDropped(urls: urls, to: destination, copy: copy)
                 }
                 .layoutPriority(-1)
             }
 
             Spacer(minLength: 6)
 
+            // 4. Filter (with ⌘K hint)
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .font(.caption)
                     .foregroundStyle(store.theme.textSecondary)
-                TextField("Filter", text: Bindable(pane).searchQuery)
+                TextField("Filter · ⌘K", text: Bindable(pane).searchQuery)
                     .textFieldStyle(.plain)
                     .font(.callout)
-                    .frame(width: 96)
+                    .focused($isFilterFocused)
+                    .frame(width: 112)
+                    .onExitCommand {
+                        pane.searchQuery = ""
+                        isFilterFocused = false
+                    }
+                if !pane.searchQuery.isEmpty {
+                    Button {
+                        pane.searchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(store.theme.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(store.theme.background.opacity(0.8))
             .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(isFilterFocused ? store.theme.accent : store.theme.border, lineWidth: 1))
+            .onChange(of: store.focusFilterTrigger) { _, _ in
+                isFilterFocused = true
+            }
+
+            // 5. Grid | List segmented toggle
+            HStack(spacing: 2) {
+                Button {
+                    pane.viewMode = .grid
+                } label: {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(pane.viewMode == .grid ? store.theme.accent : store.theme.textSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 5)
+                        .background(pane.viewMode == .grid ? store.theme.selection : .clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                }
+                .buttonStyle(.plain)
+                .help("Grid View")
+
+                Button {
+                    pane.viewMode = .list
+                } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(pane.viewMode == .list ? store.theme.accent : store.theme.textSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 5)
+                        .background(pane.viewMode == .list ? store.theme.selection : .clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                }
+                .buttonStyle(.plain)
+                .help("List View")
+            }
+            .padding(2)
+            .background(store.theme.background.opacity(0.65))
+            .clipShape(RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.border, lineWidth: 1))
 
-            Button {
-                store.showCommandPalette.toggle()
-            } label: {
-                Image(systemName: "command")
-            }
-            .help("Command Palette & Jump (⌘K)")
-            .buttonStyle(DiverIconButtonStyle(theme: store.theme))
-
-            Button {
-                store.showHiddenFiles.toggle()
-                store.reloadAllPanes()
-                store.saveConfig()
-            } label: {
-                Image(systemName: store.showHiddenFiles ? "eye" : "eye.slash")
-            }
-            .help(store.showHiddenFiles ? "Hide Hidden Files (⌘⇧.)" : "Show Hidden Files (⌘⇧.)")
-            .buttonStyle(DiverIconButtonStyle(theme: store.theme, isActive: store.showHiddenFiles))
-
+            // 6. Merged View Options menu (Hidden files, Sort, Icon style/size, Thumbnails)
             Menu {
-                ForEach(SortOrder.allCases) { order in
-                    Button {
-                        if store.sortOrder == order {
-                            store.sortAscending.toggle()
-                        } else {
-                            store.sortOrder = order
-                        }
-                        store.reloadAllPanes()
-                        store.saveConfig()
-                    } label: {
-                        HStack {
-                            Text(order.rawValue)
+                Button {
+                    store.showHiddenFiles.toggle()
+                    store.reloadAllPanes()
+                    store.saveConfig()
+                } label: {
+                    HStack {
+                        Text("Show Hidden Files")
+                        if store.showHiddenFiles { Image(systemName: "checkmark") }
+                    }
+                }
+
+                Button {
+                    store.showThumbnails.toggle()
+                    store.saveConfig()
+                } label: {
+                    HStack {
+                        Text("Image & Video Thumbnails")
+                        if store.showThumbnails { Image(systemName: "checkmark") }
+                    }
+                }
+
+                Divider()
+
+                Menu("Sort By (\(store.sortOrder.rawValue))") {
+                    ForEach(SortOrder.allCases) { order in
+                        Button {
                             if store.sortOrder == order {
-                                Image(systemName: store.sortAscending ? "chevron.up" : "chevron.down")
+                                store.sortAscending.toggle()
+                            } else {
+                                store.sortOrder = order
+                            }
+                            store.reloadAllPanes()
+                            store.saveConfig()
+                        } label: {
+                            HStack {
+                                Text(order.rawValue)
+                                if store.sortOrder == order {
+                                    Image(systemName: store.sortAscending ? "chevron.up" : "chevron.down")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Menu("Icon Style") {
+                    ForEach(IconStyle.allCases) { style in
+                        Button {
+                            store.iconStyle = style
+                            store.saveConfig()
+                        } label: {
+                            HStack {
+                                Text(style.rawValue)
+                                if store.iconStyle == style { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                }
+
+                Menu("Icon Size") {
+                    ForEach([("Small (36 px)", CGFloat(36)), ("Compact (48 px)", CGFloat(48)), ("Medium (60 px)", CGFloat(60)), ("Large (76 px)", CGFloat(76))], id: \.0) { label, size in
+                        Button {
+                            store.iconSize = size
+                            store.saveConfig()
+                        } label: {
+                            HStack {
+                                Text(label)
+                                if abs(store.iconSize - size) < 4 { Image(systemName: "checkmark") }
                             }
                         }
                     }
                 }
             } label: {
-                Image(systemName: "arrow.up.arrow.down")
+                Image(systemName: "ellipsis.circle")
                     .font(.callout)
                     .foregroundStyle(store.theme.textPrimary)
                     .padding(6)
@@ -535,16 +872,46 @@ struct TopToolbarView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("Sort by \(store.sortOrder.rawValue)")
+            .help("View Options (Sort, Hidden Files, Icons)")
 
-            Button {
-                pane.viewMode = (pane.viewMode == .grid) ? .list : .grid
-            } label: {
-                Image(systemName: pane.viewMode == .grid ? "list.bullet" : "square.grid.2x2")
+            // 7. Visible 3-segment Layout Mode control (Dwindle | Scroll | Float)
+            HStack(spacing: 2) {
+                ForEach(LayoutMode.allCases) { mode in
+                    let isActive = store.layoutMode == mode
+                    Button {
+                        withAnimation(.spring(duration: 0.22)) { store.setLayoutMode(mode) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: mode.icon)
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(mode.rawValue)
+                                .font(.caption2.weight(isActive ? .semibold : .regular))
+                        }
+                        .foregroundStyle(isActive ? store.theme.accent : store.theme.textSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 5)
+                        .background(isActive ? store.theme.selection : .clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(mode.rawValue) Layout (⌘⇧M)")
+                }
             }
-            .help("Toggle Grid / List View")
+            .padding(2)
+            .background(store.theme.background.opacity(0.65))
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.border, lineWidth: 1))
+
+            // 8. Calm neutral Add Space (+) button
+            Button {
+                withAnimation(.spring(duration: 0.22)) { store.addSpace() }
+            } label: {
+                Image(systemName: "plus")
+            }
+            .help("Add Space (⌘\\) — opens selected folder or current directory")
             .buttonStyle(DiverIconButtonStyle(theme: store.theme))
 
+            // 9. Preview Inspector toggle
             Button {
                 withAnimation(.easeOut(duration: 0.15)) {
                     store.showPreview.toggle()
@@ -556,150 +923,71 @@ struct TopToolbarView: View {
             .help("Toggle Preview Pane (⌘⇧P)")
             .buttonStyle(DiverIconButtonStyle(theme: store.theme, isActive: store.showPreview))
 
-            Button { showAppearancePopover.toggle() } label: {
-                Image(systemName: "sparkles.rectangle.stack")
-            }
-            .help("Icon Style, Size & Thumbnails")
-            .buttonStyle(DiverIconButtonStyle(theme: store.theme))
-            .popover(isPresented: $showAppearancePopover) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Icon Style")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(store.theme.textSecondary)
-
-                    Picker("", selection: $store.iconStyle) {
-                        ForEach(IconStyle.allCases) { style in
-                            Text(style.rawValue).tag(style)
-                        }
-                    }
-                    .pickerStyle(.radioGroup)
-                    .labelsHidden()
-                    .onChange(of: store.iconStyle) { _, _ in store.saveConfig() }
-
-                    Divider()
-
-                    HStack {
-                        Text("Size")
-                            .font(.caption)
-                            .foregroundStyle(store.theme.textSecondary)
-                        Slider(value: $store.iconSize, in: 32...84)
-                            .tint(store.theme.accent)
-                            .onChange(of: store.iconSize) { _, _ in store.scheduleSaveConfig() }
-                    }
-
-                    Toggle("Image & Video Thumbnails", isOn: $store.showThumbnails)
-                        .font(.caption)
-                        .toggleStyle(.switch)
-                        .tint(store.theme.accent)
-                        .onChange(of: store.showThumbnails) { _, _ in store.saveConfig() }
-                }
-                .padding(14)
-                .frame(width: 230)
-                .background(store.theme.surface)
-            }
-
-            Menu {
-                Section("Dark") {
-                    ForEach(DiverTheme.darkThemes) { t in
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.15)) { store.setTheme(t) }
-                        } label: {
-                            HStack {
-                                Text(t.name)
-                                if t.id == store.theme.id { Image(systemName: "checkmark") }
-                            }
-                        }
-                    }
-                }
-                Section("Light") {
-                    ForEach(DiverTheme.lightThemes) { t in
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.15)) { store.setTheme(t) }
-                        } label: {
-                            HStack {
-                                Text(t.name)
-                                if t.id == store.theme.id { Image(systemName: "checkmark") }
-                            }
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(store.theme.accent)
-                        .frame(width: 8, height: 8)
-                    Text(store.theme.name)
-                        .font(.caption.weight(.medium))
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(store.theme.background)
-                .clipShape(RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.border, lineWidth: 1))
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-
+            // 10. Settings button
             Button {
-                withAnimation(.easeOut(duration: 0.15)) { store.showSettings.toggle() }
+                withAnimation(.easeOut(duration: 0.15)) {
+                    store.showSettings.toggle()
+                }
             } label: {
                 Image(systemName: "gearshape")
             }
             .help("Settings (⌘,)")
             .buttonStyle(DiverIconButtonStyle(theme: store.theme, isActive: store.showSettings))
-
-            HStack(spacing: 0) {
-                Button {
-                    withAnimation(.spring(duration: 0.22)) { store.addSpace() }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "plus")
-                            .font(.caption.weight(.bold))
-                        Text("Space")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .padding(.leading, 10)
-                    .padding(.trailing, 8)
-                    .padding(.vertical, 5)
-                }
-                .buttonStyle(.plain)
-                .help("Add Space (⌘\\)")
-
-                Rectangle()
-                    .fill(store.theme.accentForeground.opacity(0.25))
-                    .frame(width: 1, height: 16)
-
-                Menu {
-                    ForEach(LayoutMode.allCases) { mode in
-                        Button {
-                            withAnimation(.spring(duration: 0.22)) { store.setLayoutMode(mode) }
-                        } label: {
-                            Label(
-                                mode.rawValue,
-                                systemImage: store.layoutMode == mode ? "checkmark" : mode.icon
-                            )
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: store.layoutMode.icon)
-                            .font(.system(size: 10, weight: .semibold))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .bold))
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 5)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Window Mode: \(store.layoutMode.rawValue) (⌘⇧M)")
-            }
-            .background(store.theme.accent)
-            .foregroundStyle(store.theme.accentForeground)
-            .clipShape(RoundedRectangle(cornerRadius: 7))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
+        .background(store.theme.surface.opacity(store.windowOpacity))
+    }
+}
+
+struct WindowStatusBarView: View {
+    @Bindable var store: DiverStore
+
+    private var summary: String {
+        let pane = store.focusedPane
+        let selected = pane.selectedItems
+        if selected.isEmpty {
+            return "\(pane.filteredItems.count) item\(pane.filteredItems.count == 1 ? "" : "s")"
+        }
+        let totalBytes = selected.filter { !$0.isDirectory }.reduce(Int64(0)) { $0 + $1.size }
+        if totalBytes > 0 {
+            let formatted = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+            return "\(selected.count) of \(pane.filteredItems.count) selected · \(formatted)"
+        }
+        return "\(selected.count) of \(pane.filteredItems.count) selected"
+    }
+
+    var body: some View {
+        let pane = store.focusedPane
+        HStack(spacing: 10) {
+            Text(pane.currentURL.path.replacingOccurrences(of: FileManager.default.homeDirectoryForCurrentUser.path, with: "~"))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(store.theme.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            Text("·")
+                .font(.caption2)
+                .foregroundStyle(store.theme.textSecondary.opacity(0.6))
+
+            Text(summary)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(store.theme.textPrimary.opacity(0.85))
+
+            Spacer()
+
+            if !store.clipboardURLs.isEmpty {
+                Text("\(store.clipboardIsCut ? "Cut" : "Copied"): \(store.clipboardURLs.count)")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(store.theme.accent)
+            } else if store.paneCount > 1 {
+                Text("\(store.paneCount) spaces · \(store.layoutMode.rawValue)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(store.theme.textSecondary.opacity(0.8))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
         .background(store.theme.surface.opacity(store.windowOpacity))
     }
 }
@@ -709,6 +997,8 @@ struct BreadcrumbBar: View {
     let theme: DiverTheme
     let onSelect: (URL) -> Void
     let onEditRequest: () -> Void
+    let onDropURLs: ([URL], URL) -> Void
+    @State private var targetedURL: URL?
 
     private var segments: [(name: String, url: URL)] {
         var result: [(String, URL)] = []
@@ -730,14 +1020,31 @@ struct BreadcrumbBar: View {
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(theme.textSecondary.opacity(0.6))
                     }
+                    let isTargeted = targetedURL == seg.url
                     Button(seg.name) { onSelect(seg.url) }
                         .buttonStyle(.plain)
                         .font(.system(.callout, design: .rounded).weight(idx == segments.count - 1 ? .semibold : .regular))
                         .foregroundStyle(idx == segments.count - 1 ? theme.textPrimary : theme.textSecondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .background(idx == segments.count - 1 ? theme.selection : .clear)
+                        .background(
+                            isTargeted
+                                ? theme.folderAccent.opacity(0.28)
+                                : (idx == segments.count - 1 ? theme.selection : .clear)
+                        )
                         .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .dropDestination(for: DraggedFileBatch.self) { batches, _ in
+                            let urls = DraggedFileBatch.deduplicated(batches)
+                            guard !urls.isEmpty else { return false }
+                            onDropURLs(urls, seg.url)
+                            return true
+                        } isTargeted: { targeted in
+                            if targeted {
+                                targetedURL = seg.url
+                            } else if targetedURL == seg.url {
+                                targetedURL = nil
+                            }
+                        }
                 }
             }
             .padding(.horizontal, 6)
@@ -839,7 +1146,9 @@ struct SidebarView: View {
                 }
             }
         }
-        .dropDestination(for: URL.self) { urls, _ in
+        .dropDestination(for: DraggedFileBatch.self) { batches, _ in
+            let urls = DraggedFileBatch.deduplicated(batches)
+            guard !urls.isEmpty else { return false }
             let copy = NSEvent.modifierFlags.contains(.option)
             store.transferDropped(urls: urls, to: url, copy: copy)
             return true
@@ -853,12 +1162,12 @@ struct WorkspaceView: View {
     var body: some View {
         if let zoomed = store.zoomedPane {
             FilePaneView(pane: zoomed, store: store)
-                .padding(6)
+                .padding(8)
         } else {
             switch store.layoutMode {
             case .tile:
                 TileNodeView(node: store.root, store: store)
-                    .padding(6)
+                    .padding(8)
             case .scroll:
                 ScrollWorkspaceView(store: store)
             case .float:
@@ -870,15 +1179,31 @@ struct WorkspaceView: View {
 
 struct ScrollWorkspaceView: View {
     @Bindable var store: DiverStore
+    @State private var dragStartWidths: [UUID: CGFloat] = [:]
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: true) {
-                HStack(spacing: 10) {
+                HStack(spacing: 0) {
                     ForEach(store.root.allPanes) { pane in
                         FilePaneView(pane: pane, store: store)
                             .frame(width: pane.scrollWidth)
                             .id(pane.id)
+
+                        SplitHandle(
+                            axis: .horizontal,
+                            theme: store.theme,
+                            onDrag: { translation in
+                                let base = dragStartWidths[pane.id] ?? pane.scrollWidth
+                                if dragStartWidths[pane.id] == nil {
+                                    dragStartWidths[pane.id] = pane.scrollWidth
+                                }
+                                store.setScrollWidth(for: pane.id, width: base + translation)
+                            },
+                            onDragEnd: {
+                                dragStartWidths.removeValue(forKey: pane.id)
+                            }
+                        )
                     }
                 }
                 .padding(8)
@@ -896,74 +1221,214 @@ struct FloatWorkspaceView: View {
     @Bindable var store: DiverStore
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            ForEach(store.root.allPanes) { pane in
-                FloatingPaneWrapper(pane: pane, store: store)
-                    .zIndex(pane.zIndex)
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                ForEach(store.root.allPanes) { pane in
+                    FloatingPaneWrapper(pane: pane, store: store, workspaceSize: geo.size)
+                        .zIndex(pane.zIndex)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
         }
-        .clipped()
+    }
+}
+
+private struct FloatResizeHandle: View {
+    let cursor: NSCursor
+    let onDrag: (CGSize) -> Void
+    let onDragEnd: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                if hovering && !isHovering {
+                    isHovering = true
+                    cursor.push()
+                } else if !hovering && isHovering {
+                    isHovering = false
+                    NSCursor.pop()
+                }
+            }
+            .onDisappear {
+                if isHovering {
+                    isHovering = false
+                    NSCursor.pop()
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        onDrag(value.translation)
+                    }
+                    .onEnded { _ in
+                        onDragEnd()
+                    }
+            )
     }
 }
 
 struct FloatingPaneWrapper: View {
     @Bindable var pane: PaneState
     @Bindable var store: DiverStore
-    @State private var dragOffset: CGSize = .zero
-    @State private var resizeDelta: CGSize = .zero
+    let workspaceSize: CGSize
+    @State private var dragStartFrame: CGRect?
+
+    private func withoutAnimation(_ updates: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            updates()
+        }
+    }
+
+    private func handleMove(translation: CGSize) {
+        let base: CGRect
+        if let existing = dragStartFrame {
+            base = existing
+        } else {
+            base = pane.floatFrame
+            dragStartFrame = base
+            withoutAnimation { store.focusPane(pane.id) }
+        }
+        withoutAnimation {
+            pane.floatFrame = PaneState.movedFloatFrame(
+                start: base,
+                translation: translation,
+                workspaceSize: workspaceSize
+            )
+        }
+    }
+
+    private func handleResize(edge: FloatResizeEdge, translation: CGSize) {
+        let base: CGRect
+        if let existing = dragStartFrame {
+            base = existing
+        } else {
+            base = pane.floatFrame
+            dragStartFrame = base
+            withoutAnimation { store.focusPane(pane.id) }
+        }
+        withoutAnimation {
+            pane.floatFrame = PaneState.resizedFloatFrame(
+                start: base,
+                edge: edge,
+                translation: translation,
+                workspaceSize: workspaceSize
+            )
+        }
+    }
 
     var body: some View {
-        let width = max(260, pane.floatFrame.width + resizeDelta.width)
-        let height = max(200, pane.floatFrame.height + resizeDelta.height)
+        let frame = pane.floatFrame
 
-        ZStack(alignment: .bottomTrailing) {
+        ZStack {
             FilePaneView(pane: pane, store: store)
                 .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
 
+            // Titlebar drag area (leaves trailing space for zoom/close buttons)
             VStack {
                 Color.clear
                     .frame(height: 28)
-                    .padding(.trailing, 28)
+                    .padding(.leading, 8)
+                    .padding(.trailing, 36)
                     .contentShape(Rectangle())
                     .gesture(
-                        DragGesture()
+                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
                             .onChanged { value in
-                                store.focusPane(pane.id)
-                                dragOffset = value.translation
+                                handleMove(translation: value.translation)
                             }
-                            .onEnded { value in
-                                pane.floatFrame.origin.x = max(0, pane.floatFrame.origin.x + value.translation.width)
-                                pane.floatFrame.origin.y = max(0, pane.floatFrame.origin.y + value.translation.height)
-                                dragOffset = .zero
+                            .onEnded { _ in
+                                dragStartFrame = nil
                             }
                     )
                 Spacer()
             }
 
-            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(store.theme.textSecondary.opacity(0.7))
-                .padding(6)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture()
-                        .onChanged { value in
-                            store.focusPane(pane.id)
-                            resizeDelta = value.translation
-                        }
-                        .onEnded { value in
-                            pane.floatFrame.size.width = max(260, pane.floatFrame.size.width + value.translation.width)
-                            pane.floatFrame.size.height = max(200, pane.floatFrame.size.height + value.translation.height)
-                            resizeDelta = .zero
-                        }
+            // Left edge resize handle
+            HStack {
+                FloatResizeHandle(
+                    cursor: .resizeLeftRight,
+                    onDrag: { handleResize(edge: .left, translation: $0) },
+                    onDragEnd: { dragStartFrame = nil }
                 )
+                .frame(width: 7)
+                .padding(.top, 28)
+                .padding(.bottom, 14)
+                Spacer()
+            }
+
+            // Right edge resize handle
+            HStack {
+                Spacer()
+                FloatResizeHandle(
+                    cursor: .resizeLeftRight,
+                    onDrag: { handleResize(edge: .right, translation: $0) },
+                    onDragEnd: { dragStartFrame = nil }
+                )
+                .frame(width: 7)
+                .padding(.top, 28)
+                .padding(.bottom, 14)
+            }
+
+            // Bottom edge resize handle
+            VStack {
+                Spacer()
+                FloatResizeHandle(
+                    cursor: .resizeUpDown,
+                    onDrag: { handleResize(edge: .bottom, translation: $0) },
+                    onDragEnd: { dragStartFrame = nil }
+                )
+                .frame(height: 7)
+                .padding(.horizontal, 14)
+            }
+
+            // Bottom-left corner resize handle
+            VStack {
+                Spacer()
+                HStack {
+                    FloatResizeHandle(
+                        cursor: .crosshair,
+                        onDrag: { handleResize(edge: .bottomLeft, translation: $0) },
+                        onDragEnd: { dragStartFrame = nil }
+                    )
+                    .frame(width: 16, height: 16)
+                    Spacer()
+                }
+            }
+
+            // Bottom-right corner resize handle + subtle grip indicator
+            VStack {
+                Spacer()
+                HStack {
+                    Spacer()
+                    ZStack(alignment: .bottomTrailing) {
+                        FloatResizeHandle(
+                            cursor: .crosshair,
+                            onDrag: { handleResize(edge: .bottomRight, translation: $0) },
+                            onDragEnd: { dragStartFrame = nil }
+                        )
+                        .frame(width: 18, height: 18)
+
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(store.theme.textSecondary.opacity(0.65))
+                            .padding(5)
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
         }
-        .frame(width: width, height: height)
-        .offset(
-            x: pane.floatFrame.origin.x + dragOffset.width,
-            y: pane.floatFrame.origin.y + dragOffset.height
-        )
+        .frame(width: max(280, frame.width), height: max(220, frame.height))
+        .offset(x: frame.origin.x, y: frame.origin.y)
+        .transaction { transaction in
+            if dragStartFrame != nil {
+                transaction.disablesAnimations = true
+            }
+        }
     }
 }
 
@@ -980,7 +1445,7 @@ struct TileNodeView: View {
         case .split(let splitID, let axis, let ratio, let first, let second):
             GeometryReader { geo in
                 let total = axis == .horizontal ? geo.size.width : geo.size.height
-                let handleSize: CGFloat = 6
+                let handleSize: CGFloat = 8
                 let usable = max(1, total - handleSize)
                 let firstSize = max(120, usable * ratio)
 
@@ -1036,20 +1501,31 @@ struct SplitHandle: View {
     let onDrag: (CGFloat) -> Void
     let onDragEnd: () -> Void
     @State private var isHovering = false
+    @State private var isDragging = false
+
+    private var isActive: Bool { isHovering || isDragging }
 
     var body: some View {
         ZStack {
             Color.clear
+            if isDragging {
+                Rectangle()
+                    .fill(theme.accent.opacity(0.35))
+                    .frame(
+                        width: axis == .horizontal ? 2 : nil,
+                        height: axis == .horizontal ? nil : 2
+                    )
+            }
             Capsule()
-                .fill(isHovering ? theme.accent : theme.border)
+                .fill(isActive ? theme.accent : theme.border)
                 .frame(
-                    width: axis == .horizontal ? 2 : 32,
-                    height: axis == .horizontal ? 32 : 2
+                    width: axis == .horizontal ? (isActive ? 3 : 2) : (isActive ? 44 : 32),
+                    height: axis == .horizontal ? (isActive ? 44 : 32) : (isActive ? 3 : 2)
                 )
         }
         .frame(
-            width: axis == .horizontal ? 6 : nil,
-            height: axis == .horizontal ? nil : 6
+            width: axis == .horizontal ? 8 : nil,
+            height: axis == .horizontal ? nil : 8
         )
         .contentShape(Rectangle())
         .onHover { hovering in
@@ -1068,52 +1544,64 @@ struct SplitHandle: View {
             }
         }
         .gesture(
-            DragGesture(minimumDistance: 1)
+            DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { value in
+                    if !isDragging { isDragging = true }
                     onDrag(axis == .horizontal ? value.translation.width : value.translation.height)
                 }
                 .onEnded { _ in
+                    isDragging = false
                     onDragEnd()
                 }
         )
     }
 }
 
+private struct ItemFramePreferenceKey: PreferenceKey {
+    static var defaultValue: [URL: CGRect] = [:]
+    static func reduce(value: inout [URL: CGRect], nextValue: () -> [URL: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+private func dragBatch(for item: FileItem, in pane: PaneState) -> DraggedFileBatch {
+    if pane.selectedIDs.contains(item.url) {
+        let urls = pane.selectedItems.map(\.url)
+        return DraggedFileBatch(urls: urls.isEmpty ? [item.url] : urls)
+    }
+    return DraggedFileBatch(urls: [item.url])
+}
+
 struct FilePaneView: View {
     @Bindable var pane: PaneState
     @Bindable var store: DiverStore
     @State private var isDropTargeted = false
+    @State private var isPaneHovering = false
+    @State private var itemFrames: [URL: CGRect] = [:]
+    @State private var marqueeStart: CGPoint?
+    @State private var marqueeCurrent: CGPoint?
+    @State private var marqueeBaseSelection: Set<URL> = []
 
     private var isFocused: Bool { store.focusedPaneID == pane.id }
+    private var contentCoordinateSpace: String { "pane-content-\(pane.id.uuidString)" }
 
-    private var selectionSummary: String {
-        let selected = pane.selectedItems
-        if selected.isEmpty {
-            return "\(pane.filteredItems.count) items"
-        }
-        let totalBytes = selected.filter { !$0.isDirectory }.reduce(Int64(0)) { $0 + $1.size }
-        if totalBytes > 0 {
-            let formatted = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
-            return "\(selected.count) of \(pane.filteredItems.count) selected · \(formatted)"
-        }
-        return "\(selected.count) of \(pane.filteredItems.count) selected"
+    private var marqueeRect: CGRect? {
+        guard let start = marqueeStart, let current = marqueeCurrent else { return nil }
+        return CGRect(
+            x: min(start.x, current.x),
+            y: min(start.y, current.y),
+            width: abs(current.x - start.x),
+            height: abs(current.y - start.y)
+        )
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Circle()
-                    .fill(isFocused ? store.theme.accent : store.theme.border)
-                    .frame(width: 7, height: 7)
-
                 Text(pane.currentURL.lastPathComponent.isEmpty ? "/" : pane.currentURL.lastPathComponent)
-                    .font(.system(.caption, design: .monospaced).weight(.semibold))
+                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(isFocused ? store.theme.textPrimary : store.theme.textSecondary)
                     .lineLimit(1)
-
-                Text("· \(pane.filteredItems.count) items")
-                    .font(.caption2)
-                    .foregroundStyle(store.theme.textSecondary.opacity(0.8))
 
                 Spacer()
 
@@ -1121,26 +1609,13 @@ struct FilePaneView: View {
                     Button {
                         withAnimation(.spring(duration: 0.22)) { store.zoomedPaneID = nil }
                     } label: {
-                        Text("ZOOMED")
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
-                            .foregroundStyle(store.theme.accentForeground)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(store.theme.accent)
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(store.theme.accent)
+                            .padding(3)
                     }
                     .buttonStyle(.plain)
-                    .help("Click or press ⌘⇧↩ to unzoom")
-                }
-
-                if store.showHiddenFiles {
-                    Text("DOTS")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(store.theme.accent)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(store.theme.selection)
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .help("Unzoom Space (⌘⇧↩)")
                 }
 
                 if store.paneCount > 1 {
@@ -1150,80 +1625,172 @@ struct FilePaneView: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(store.theme.textSecondary)
+                            .padding(3)
                     }
                     .buttonStyle(.plain)
+                    .opacity(isPaneHovering ? 1.0 : 0.0)
+                    .allowsHitTesting(isPaneHovering)
+                    .help("Close Space (⌘W)")
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(store.theme.surface.opacity(isFocused ? 1.0 : 0.65))
+            .background(store.theme.surface)
 
-            ScrollViewReader { scrollProxy in
-                ScrollView {
-                    if let error = pane.loadError {
-                        VStack(spacing: 10) {
-                            Image(systemName: "lock.slash")
-                                .font(.system(size: 28, weight: .light))
-                                .foregroundStyle(store.theme.textSecondary.opacity(0.75))
-                            Text("Unable to read folder")
-                                .font(.callout.weight(.semibold))
-                                .foregroundStyle(store.theme.textPrimary)
-                            Text(error)
-                                .font(.caption)
-                                .foregroundStyle(store.theme.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: 280)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 64)
-                    } else if pane.filteredItems.isEmpty && !pane.isLoading {
-                        VStack(spacing: 8) {
-                            Image(systemName: pane.searchQuery.isEmpty ? "folder" : "magnifyingglass")
-                                .font(.system(size: 26, weight: .light))
-                                .foregroundStyle(store.theme.textSecondary.opacity(0.6))
-                            Text(pane.searchQuery.isEmpty ? "Empty Folder" : "No matches for \"\(pane.searchQuery)\"")
-                                .font(.callout)
-                                .foregroundStyle(store.theme.textSecondary)
-                            if !pane.searchQuery.isEmpty {
-                                Button("Clear Filter") {
-                                    pane.searchQuery = ""
+            GeometryReader { scrollGeo in
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        ZStack(alignment: .topLeading) {
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    store.focusPane(pane.id)
+                                    pane.clearSelection()
                                 }
-                                .buttonStyle(.plain)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(store.theme.accent)
+
+                            if let error = pane.loadError {
+                                VStack(spacing: 12) {
+                                    Image(systemName: "lock.slash")
+                                        .font(.system(size: 28, weight: .light))
+                                        .foregroundStyle(store.theme.textSecondary.opacity(0.75))
+                                    Text("Unable to read folder")
+                                        .font(.callout.weight(.semibold))
+                                        .foregroundStyle(store.theme.textPrimary)
+                                    Text(error)
+                                        .font(.caption)
+                                        .foregroundStyle(store.theme.textSecondary)
+                                        .multilineTextAlignment(.center)
+                                        .frame(maxWidth: 300)
+
+                                    HStack(spacing: 8) {
+                                        Button {
+                                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+                                                NSWorkspace.shared.open(url)
+                                            }
+                                        } label: {
+                                            Label("Open System Settings", systemImage: "gearshape")
+                                                .font(.caption.weight(.semibold))
+                                                .padding(.horizontal, 12)
+                                                .padding(.vertical, 6)
+                                                .background(store.theme.accent)
+                                                .foregroundStyle(store.theme.accentForeground)
+                                                .clipShape(RoundedRectangle(cornerRadius: 7))
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button("Retry") {
+                                            pane.reload(
+                                                showHidden: store.showHiddenFiles,
+                                                sortBy: store.sortOrder,
+                                                ascending: store.sortAscending
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                        .font(.caption.weight(.medium))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(store.theme.surface)
+                                        .foregroundStyle(store.theme.textPrimary)
+                                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.border, lineWidth: 1))
+                                    }
+                                    .padding(.top, 2)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 64)
+                            } else if pane.filteredItems.isEmpty && !pane.isLoading {
+                                VStack(spacing: 8) {
+                                    Image(systemName: pane.searchQuery.isEmpty ? "folder" : "magnifyingglass")
+                                        .font(.system(size: 26, weight: .light))
+                                        .foregroundStyle(store.theme.textSecondary.opacity(0.6))
+                                    Text(pane.searchQuery.isEmpty ? "Empty Folder" : "No matches for \"\(pane.searchQuery)\"")
+                                        .font(.callout)
+                                        .foregroundStyle(store.theme.textSecondary)
+                                    if !pane.searchQuery.isEmpty {
+                                        Button("Clear Filter") {
+                                            pane.searchQuery = ""
+                                        }
+                                        .buttonStyle(.plain)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(store.theme.accent)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 64)
+                            } else if pane.viewMode == .grid {
+                                let cols = [GridItem(.adaptive(minimum: store.iconSize + 36, maximum: store.iconSize + 54), spacing: 10)]
+                                LazyVGrid(columns: cols, spacing: 10) {
+                                    ForEach(pane.filteredItems) { item in
+                                        FileGridCell(item: item, pane: pane, store: store, coordinateSpace: contentCoordinateSpace)
+                                            .id(item.url)
+                                    }
+                                }
+                                .padding(10)
+                            } else {
+                                LazyVStack(spacing: 2) {
+                                    ForEach(pane.filteredItems) { item in
+                                        FileListRow(item: item, pane: pane, store: store, coordinateSpace: contentCoordinateSpace)
+                                            .id(item.url)
+                                    }
+                                }
+                                .padding(8)
+                            }
+
+                            if let rect = marqueeRect, rect.width > 2 || rect.height > 2 {
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(store.theme.accent.opacity(0.14))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 3)
+                                            .stroke(store.theme.accent.opacity(0.85), lineWidth: 1)
+                                    )
+                                    .frame(width: rect.width, height: rect.height)
+                                    .offset(x: rect.minX, y: rect.minY)
+                                    .allowsHitTesting(false)
                             }
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 64)
-                    } else if pane.viewMode == .grid {
-                        let cols = [GridItem(.adaptive(minimum: store.iconSize + 44, maximum: store.iconSize + 64), spacing: 12)]
-                        LazyVGrid(columns: cols, spacing: 14) {
-                            ForEach(pane.filteredItems) { item in
-                                FileGridCell(item: item, pane: pane, store: store)
-                                    .id(item.url)
-                            }
+                        .frame(maxWidth: .infinity, minHeight: scrollGeo.size.height, alignment: .topLeading)
+                        .coordinateSpace(name: contentCoordinateSpace)
+                        .onPreferenceChange(ItemFramePreferenceKey.self) { frames in
+                            itemFrames = frames
                         }
-                        .padding(14)
-                    } else {
-                        LazyVStack(spacing: 2) {
-                            ForEach(pane.filteredItems) { item in
-                                FileListRow(item: item, pane: pane, store: store)
-                                    .id(item.url)
-                            }
-                        }
-                        .padding(8)
+                        .gesture(
+                            DragGesture(minimumDistance: 6, coordinateSpace: .named(contentCoordinateSpace))
+                                .onChanged { value in
+                                    if marqueeStart == nil {
+                                        store.focusPane(pane.id)
+                                        marqueeStart = value.startLocation
+                                        marqueeBaseSelection = pane.selectedIDs
+                                    }
+                                    marqueeCurrent = value.location
+                                    if let rect = marqueeRect {
+                                        let mods = NSEvent.modifierFlags
+                                        pane.applyMarqueeSelection(
+                                            rect: rect,
+                                            itemFrames: itemFrames,
+                                            baseSelection: marqueeBaseSelection,
+                                            additive: mods.contains(.shift),
+                                            toggle: mods.contains(.command)
+                                        )
+                                    }
+                                }
+                                .onEnded { _ in
+                                    marqueeStart = nil
+                                    marqueeCurrent = nil
+                                    marqueeBaseSelection = []
+                                }
+                        )
                     }
-                }
-                .onChange(of: pane.lastSelectedURL) { _, newURL in
-                    if let newURL {
-                        withAnimation(.easeOut(duration: 0.12)) {
-                            scrollProxy.scrollTo(newURL)
+                    .onChange(of: pane.lastSelectedURL) { _, newURL in
+                        if let newURL, marqueeStart == nil {
+                            withAnimation(.easeOut(duration: 0.12)) {
+                                scrollProxy.scrollTo(newURL)
+                            }
                         }
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(store.theme.surface.opacity(isFocused ? 0.55 : 0.35))
+            .background(store.theme.surface)
             .contextMenu {
                 Button("New Folder") {
                     store.focusPane(pane.id)
@@ -1233,6 +1800,12 @@ struct FilePaneView: View {
                     Button(store.clipboardIsCut && !store.clipboardURLs.isEmpty ? "Move \(store.clipboardURLs.count) Item(s) Here" : "Paste") {
                         store.focusPane(pane.id)
                         store.paste(into: pane)
+                    }
+                    if !store.clipboardIsCut {
+                        Button("Move Items Here (⌘⌥V)") {
+                            store.focusPane(pane.id)
+                            store.paste(into: pane, forceMove: true)
+                        }
                     }
                 }
                 Divider()
@@ -1251,30 +1824,18 @@ struct FilePaneView: View {
                     FileOps.revealInFinder(urls: [pane.currentURL])
                 }
             }
-
-            HStack(spacing: 8) {
-                Text(selectionSummary)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(store.theme.textSecondary.opacity(0.85))
-                Spacer()
-                if !store.clipboardURLs.isEmpty {
-                    Text("\(store.clipboardIsCut ? "Cut" : "Copied"): \(store.clipboardURLs.count)")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(store.theme.accent)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(store.theme.surface.opacity(0.7))
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
                 .stroke(
                     isDropTargeted ? store.theme.folderAccent : (isFocused ? store.theme.accent : store.theme.border),
-                    lineWidth: (isFocused || isDropTargeted) ? 1.5 : 1
+                    lineWidth: isDropTargeted ? 1.5 : 1
                 )
         )
+        .onHover { hovering in
+            isPaneHovering = hovering
+        }
         .background(
             GeometryReader { geo in
                 Color.clear
@@ -1284,7 +1845,9 @@ struct FilePaneView: View {
         )
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { store.focusPane(pane.id) })
-        .dropDestination(for: URL.self) { urls, _ in
+        .dropDestination(for: DraggedFileBatch.self) { batches, _ in
+            let urls = DraggedFileBatch.deduplicated(batches)
+            guard !urls.isEmpty else { return false }
             let copy = NSEvent.modifierFlags.contains(.option)
             store.transferDropped(urls: urls, to: pane.currentURL, copy: copy)
             return true
@@ -1298,6 +1861,7 @@ struct FileGridCell: View {
     let item: FileItem
     @Bindable var pane: PaneState
     @Bindable var store: DiverStore
+    let coordinateSpace: String
     @State private var isDropTargeted = false
     @FocusState private var isRenameFocused: Bool
 
@@ -1313,6 +1877,7 @@ struct FileGridCell: View {
                 theme: store.theme,
                 showThumbnails: store.showThumbnails
             )
+            .opacity(item.isHidden ? 0.55 : 1.0)
 
             if isRenaming {
                 TextField("", text: $store.renameDraft)
@@ -1338,7 +1903,7 @@ struct FileGridCell: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(isSelected ? store.theme.accent : store.theme.textPrimary)
-                    .opacity(item.isHidden ? 0.6 : 1.0)
+                    .opacity(item.isHidden ? 0.55 : 1.0)
             }
         }
         .padding(8)
@@ -1347,19 +1912,48 @@ struct FileGridCell: View {
             RoundedRectangle(cornerRadius: 8)
                 .fill(isDropTargeted ? store.theme.folderAccent.opacity(0.25) : (isSelected ? store.theme.selection : .clear))
         )
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: ItemFramePreferenceKey.self,
+                    value: [item.url: geo.frame(in: .named(coordinateSpace))]
+                )
+            }
+        )
         .contentShape(Rectangle())
         .onTapGesture {
             if NSApp.currentEvent?.clickCount == 2 {
-                openItem()
+                if item.isDirectory && NSEvent.modifierFlags.contains(.command) {
+                    store.focusPane(pane.id)
+                    withAnimation(.spring(duration: 0.22)) { store.addSpace(at: item.url) }
+                } else {
+                    openItem()
+                }
             } else {
                 store.focusPane(pane.id)
                 pane.select(item: item)
             }
         }
         .contextMenu { itemContextMenu(item: item, pane: pane, store: store) }
-        .draggable(item.url)
-        .dropDestination(for: URL.self) { urls, _ in
+        .draggable(dragBatch(for: item, in: pane)) {
+            let batch = dragBatch(for: item, in: pane)
+            HStack(spacing: 6) {
+                Image(systemName: batch.urls.count > 1 ? "doc.on.doc.fill" : item.sfSymbol)
+                    .foregroundStyle(store.theme.accent)
+                Text(batch.urls.count > 1 ? "\(batch.urls.count) items" : item.name)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(store.theme.textPrimary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(store.theme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.accent, lineWidth: 1))
+        }
+        .dropDestination(for: DraggedFileBatch.self) { batches, _ in
             guard item.isDirectory else { return false }
+            let urls = DraggedFileBatch.deduplicated(batches)
+            guard !urls.isEmpty else { return false }
             let copy = NSEvent.modifierFlags.contains(.option)
             store.transferDropped(urls: urls, to: item.url, copy: copy)
             return true
@@ -1382,6 +1976,7 @@ struct FileListRow: View {
     let item: FileItem
     @Bindable var pane: PaneState
     @Bindable var store: DiverStore
+    let coordinateSpace: String
     @State private var isDropTargeted = false
     @FocusState private var isRenameFocused: Bool
 
@@ -1397,6 +1992,7 @@ struct FileListRow: View {
                 theme: store.theme,
                 showThumbnails: false
             )
+            .opacity(item.isHidden ? 0.55 : 1.0)
 
             if isRenaming {
                 TextField("", text: $store.renameDraft)
@@ -1419,7 +2015,7 @@ struct FileListRow: View {
                 Text(item.name)
                     .font(.callout)
                     .lineLimit(1)
-                    .opacity(item.isHidden ? 0.6 : 1.0)
+                    .opacity(item.isHidden ? 0.55 : 1.0)
             }
 
             Spacer()
@@ -1445,12 +2041,24 @@ struct FileListRow: View {
         .padding(.vertical, 5)
         .background(isDropTargeted ? store.theme.folderAccent.opacity(0.25) : (isSelected ? store.theme.selection : .clear))
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: ItemFramePreferenceKey.self,
+                    value: [item.url: geo.frame(in: .named(coordinateSpace))]
+                )
+            }
+        )
         .contentShape(Rectangle())
         .onTapGesture {
             if NSApp.currentEvent?.clickCount == 2 {
                 store.focusPane(pane.id)
                 if item.isDirectory {
-                    store.navigate(pane, to: item.url)
+                    if NSEvent.modifierFlags.contains(.command) {
+                        withAnimation(.spring(duration: 0.22)) { store.addSpace(at: item.url) }
+                    } else {
+                        store.navigate(pane, to: item.url)
+                    }
                 } else {
                     NSWorkspace.shared.open(item.url)
                 }
@@ -1460,9 +2068,25 @@ struct FileListRow: View {
             }
         }
         .contextMenu { itemContextMenu(item: item, pane: pane, store: store) }
-        .draggable(item.url)
-        .dropDestination(for: URL.self) { urls, _ in
+        .draggable(dragBatch(for: item, in: pane)) {
+            let batch = dragBatch(for: item, in: pane)
+            HStack(spacing: 6) {
+                Image(systemName: batch.urls.count > 1 ? "doc.on.doc.fill" : item.sfSymbol)
+                    .foregroundStyle(store.theme.accent)
+                Text(batch.urls.count > 1 ? "\(batch.urls.count) items" : item.name)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(store.theme.textPrimary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(store.theme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.accent, lineWidth: 1))
+        }
+        .dropDestination(for: DraggedFileBatch.self) { batches, _ in
             guard item.isDirectory else { return false }
+            let urls = DraggedFileBatch.deduplicated(batches)
+            guard !urls.isEmpty else { return false }
             let copy = NSEvent.modifierFlags.contains(.option)
             store.transferDropped(urls: urls, to: item.url, copy: copy)
             return true
@@ -1474,6 +2098,10 @@ struct FileListRow: View {
 
 @ViewBuilder
 private func itemContextMenu(item: FileItem, pane: PaneState, store: DiverStore) -> some View {
+    let isMulti = pane.selectedIDs.contains(item.url) && pane.selectedIDs.count > 1
+    let count = isMulti ? pane.selectedIDs.count : 1
+    let suffix = isMulti ? " (\(count) Items)" : ""
+
     Button("Open") {
         store.focusPane(pane.id)
         if item.isDirectory {
@@ -1483,8 +2111,16 @@ private func itemContextMenu(item: FileItem, pane: PaneState, store: DiverStore)
         }
     }
 
+    if item.isDirectory {
+        Button("Open in New Space") {
+            store.focusPane(pane.id)
+            withAnimation(.spring(duration: 0.22)) { store.addSpace(at: item.url) }
+        }
+    }
+
     Button("QuickLook") {
-        QuickLookCoordinator.shared.toggle(urls: [item.url])
+        let urls = isMulti ? pane.selectedItems.map(\.url) : [item.url]
+        QuickLookCoordinator.shared.toggle(urls: urls)
     }
 
     Divider()
@@ -1493,29 +2129,36 @@ private func itemContextMenu(item: FileItem, pane: PaneState, store: DiverStore)
         store.focusPane(pane.id)
         pane.selectedIDs = [item.url]
         pane.lastSelectedURL = item.url
+        pane.selectionAnchorURL = item.url
         store.beginRename(url: item.url, in: pane.id)
     }
 
-    Button("Duplicate") {
+    Button("Duplicate\(suffix)") {
         store.focusPane(pane.id)
         if !pane.selectedIDs.contains(item.url) {
             pane.selectedIDs = [item.url]
+            pane.lastSelectedURL = item.url
+            pane.selectionAnchorURL = item.url
         }
         store.duplicateSelection(in: pane)
     }
 
-    Button("Copy") {
+    Button("Copy\(suffix)") {
         store.focusPane(pane.id)
         if !pane.selectedIDs.contains(item.url) {
             pane.selectedIDs = [item.url]
+            pane.lastSelectedURL = item.url
+            pane.selectionAnchorURL = item.url
         }
         store.copySelection(from: pane)
     }
 
-    Button("Cut") {
+    Button("Cut\(suffix)") {
         store.focusPane(pane.id)
         if !pane.selectedIDs.contains(item.url) {
             pane.selectedIDs = [item.url]
+            pane.lastSelectedURL = item.url
+            pane.selectionAnchorURL = item.url
         }
         store.cutSelection(from: pane)
     }
@@ -1537,15 +2180,18 @@ private func itemContextMenu(item: FileItem, pane: PaneState, store: DiverStore)
     }
 
     Button("Reveal in Finder") {
-        FileOps.revealInFinder(urls: [item.url])
+        let urls = isMulti ? pane.selectedItems.map(\.url) : [item.url]
+        FileOps.revealInFinder(urls: urls)
     }
 
     Divider()
 
-    Button("Move to Trash", role: .destructive) {
+    Button("Move to Trash\(suffix)", role: .destructive) {
         store.focusPane(pane.id)
         if !pane.selectedIDs.contains(item.url) {
             pane.selectedIDs = [item.url]
+            pane.lastSelectedURL = item.url
+            pane.selectionAnchorURL = item.url
         }
         store.trashSelection(in: pane)
     }
@@ -1645,5 +2291,158 @@ struct DiverIconButtonStyle: ButtonStyle {
                 (configuration.isPressed || isActive) ? theme.selection : theme.background.opacity(0.5)
             )
             .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+struct FileOperationHUDView: View {
+    let operation: ActiveFileOperation
+    let theme: DiverTheme
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack {
+            Spacer()
+            HStack {
+                Spacer()
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(theme.accent)
+                        Text(operation.isCancelling ? "Cancelling…" : operation.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text("\(operation.completedItems)/\(operation.totalItems)")
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(theme.textSecondary)
+                        Button {
+                            onCancel()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.callout)
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Cancel operation")
+                        .disabled(operation.isCancelling)
+                    }
+
+                    ProgressView(value: operation.progress)
+                        .progressViewStyle(.linear)
+                        .tint(theme.accent)
+
+                    if !operation.currentItemName.isEmpty {
+                        Text(operation.currentItemName)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(theme.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(width: 280)
+                .background(theme.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.border, lineWidth: 1))
+                .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+                .padding(.trailing, 18)
+                .padding(.bottom, 18)
+            }
+        }
+    }
+}
+
+struct FileConflictDialogView: View {
+    let conflict: FileConflictPrompt
+    let theme: DiverTheme
+    let onResolve: (ConflictResolution, Bool) -> Void
+    @State private var applyToAll: Bool = false
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.title3)
+                        .foregroundStyle(theme.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Item Already Exists")
+                            .font(.headline)
+                            .foregroundStyle(theme.textPrimary)
+                        Text("\"\(conflict.destinationURL.lastPathComponent)\" already exists in \"\(conflict.destinationURL.deletingLastPathComponent().lastPathComponent)\".")
+                            .font(.caption)
+                            .foregroundStyle(theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                if conflict.remainingCount > 1 {
+                    Toggle("Apply to all remaining items (\(conflict.remainingCount))", isOn: $applyToAll)
+                        .font(.caption)
+                        .foregroundStyle(theme.textPrimary)
+                        .toggleStyle(.checkbox)
+                }
+
+                HStack(spacing: 8) {
+                    Button("Cancel") {
+                        onResolve(.cancel, false)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(theme.textSecondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+
+                    Spacer()
+
+                    Button("Skip") {
+                        onResolve(.skip, applyToAll)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(theme.background)
+                    .foregroundStyle(theme.textPrimary)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(theme.border, lineWidth: 1))
+
+                    Button("Keep Both") {
+                        onResolve(.keepBoth, applyToAll)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(theme.selection)
+                    .foregroundStyle(theme.accent)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(theme.accent.opacity(0.6), lineWidth: 1))
+
+                    Button("Replace") {
+                        onResolve(.replace, applyToAll)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(theme.accent)
+                    .foregroundStyle(theme.accentForeground)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+            }
+            .padding(18)
+            .frame(width: 420)
+            .background(theme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.border, lineWidth: 1))
+            .shadow(color: .black.opacity(0.55), radius: 24, y: 10)
+        }
     }
 }

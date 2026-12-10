@@ -67,21 +67,73 @@ struct CommandPaletteView: View {
 
         entries.append(PaletteEntry(
             title: "Add Space",
-            subtitle: "Split or open a new space (⌘\\)",
+            subtitle: "Open selected folder or current directory in a new space (⌘\\)",
             icon: "plus.rectangle.on.rectangle",
             category: "Action"
         ) {
             withAnimation(.spring(duration: 0.22)) { store.addSpace() }
         })
 
-        entries.append(PaletteEntry(
-            title: "Cycle Window Mode",
-            subtitle: "Switch between Dwindle, Scroll, and Float (⌘⇧M)",
-            icon: store.layoutMode.icon,
-            category: "Action"
-        ) {
-            withAnimation(.spring(duration: 0.22)) { store.cycleLayoutMode() }
-        })
+        if let selected = store.focusedPane.primarySelectedItem, selected.isDirectory {
+            entries.append(PaletteEntry(
+                title: "Open \"\(selected.name)\" in New Space",
+                subtitle: "Split workspace with selected folder (⌘\\ or ⌘-double-click)",
+                icon: "folder.badge.plus",
+                category: "Action"
+            ) {
+                withAnimation(.spring(duration: 0.22)) { store.addSpace(at: selected.url) }
+            })
+        }
+
+        for mode in LayoutMode.allCases {
+            entries.append(PaletteEntry(
+                title: "Layout: \(mode.rawValue)",
+                subtitle: store.layoutMode == mode ? "Active layout mode (⌘⇧M to cycle)" : "Switch workspace to \(mode.rawValue) mode (⌘⇧M)",
+                icon: mode.icon,
+                category: "Layout"
+            ) {
+                withAnimation(.spring(duration: 0.22)) { store.setLayoutMode(mode) }
+            })
+        }
+
+        if store.paneCount > 1 {
+            for dir in NavigationDirection.allCases {
+                entries.append(PaletteEntry(
+                    title: "Focus Pane \(dir.title)",
+                    subtitle: "Move focus to adjacent space (⌘⌥\(dir.arrowSymbol))",
+                    icon: "arrow.\(dir.rawValue).square",
+                    category: "Space"
+                ) {
+                    withAnimation(.easeOut(duration: 0.14)) { store.focusPane(direction: dir) }
+                })
+
+                entries.append(PaletteEntry(
+                    title: "Move / Swap Pane \(dir.title)",
+                    subtitle: "Swap active space with neighbor (⌘⌥⇧\(dir.arrowSymbol))",
+                    icon: "arrow.left.arrow.right.square",
+                    category: "Space"
+                ) {
+                    withAnimation(.spring(duration: 0.22)) { store.swapFocusedPane(direction: dir) }
+                })
+            }
+        }
+
+        for order in SortOrder.allCases {
+            entries.append(PaletteEntry(
+                title: "Sort by \(order.rawValue)",
+                subtitle: store.sortOrder == order ? "Active sort (\(store.sortAscending ? "Ascending" : "Descending")) — run again to flip" : "Sort files by \(order.rawValue)",
+                icon: "arrow.up.arrow.down",
+                category: "Sort"
+            ) {
+                if store.sortOrder == order {
+                    store.sortAscending.toggle()
+                } else {
+                    store.sortOrder = order
+                }
+                store.reloadAllPanes()
+                store.saveConfig()
+            })
+        }
 
         entries.append(PaletteEntry(
             title: "Toggle Split Direction",

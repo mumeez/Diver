@@ -1,10 +1,10 @@
 import Foundation
 
 struct DiverConfig {
-    var themeID: String = DiverTheme.eldritch.id
+    var themeID: String = DiverTheme.abyssalDiver.id
     var iconStyleKey: String = "tinted"
-    var iconSize: CGFloat = 52
-    var appIconKey: String = AppIconVariant.swanOcean.rawValue
+    var iconSize: CGFloat = 48
+    var appIconKey: String = AppIconVariant.maskDark.rawValue
     var layoutModeKey: String = "dwindle"
     var defaultViewModeKey: String = "grid"
     var startupSpaces: Int = 1
@@ -16,6 +16,7 @@ struct DiverConfig {
     var showThumbnails: Bool = true
     var sortKey: String = "name"
     var sortAscending: Bool = true
+    var returnKeyRenames: Bool = false
     var terminalApp: String = "Ghostty"
     var pinnedPaths: [String] = []
 
@@ -81,6 +82,8 @@ struct DiverConfig {
                 config.sortKey = value.lowercased()
             case "sort-ascending":
                 config.sortAscending = parseBool(value, default: true)
+            case "return-key-renames", "rename-on-return":
+                config.returnKeyRenames = parseBool(value, default: false)
             case "terminal":
                 if let safeTerminal = FileOps.sanitizeAppName(value) {
                     config.terminalApp = safeTerminal
@@ -131,6 +134,7 @@ struct DiverConfig {
             "show-thumbnails = \(showThumbnails)",
             "sort-by = \(safeSort)",
             "sort-ascending = \(sortAscending)",
+            "return-key-renames = \(returnKeyRenames)",
             "terminal = \(safeTerminal)"
         ]
 

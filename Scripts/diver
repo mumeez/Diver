@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  echo "Usage: diver [path ...]"
+  echo "Opens one or more folders (or files) in Diver. Defaults to the current directory."
+  exit 0
+fi
+
+resolve_path() {
+  local raw="$1"
+  if [[ "$raw" == "~" ]]; then
+    printf '%s\n' "$HOME"
+  elif [[ "$raw" == "~/"* ]]; then
+    printf '%s/%s\n' "$HOME" "${raw#~/}"
+  elif [[ "$raw" == /* ]]; then
+    printf '%s\n' "$raw"
+  else
+    printf '%s/%s\n' "$PWD" "$raw"
+  fi
+}
+
+TARGETS=()
+if [[ $# -eq 0 ]]; then
+  TARGETS+=("$PWD")
+else
+  for arg in "$@"; do
+    resolved="$(resolve_path "$arg")"
+    if [[ ! -e "$resolved" ]]; then
+      echo "diver: path not found: $arg" >&2
+      exit 1
+    fi
+    TARGETS+=("$resolved")
+  done
+fi
+
+# Locate Diver.app (from symlinked bundle, /Applications, ~/Applications, or LaunchServices)
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+while [[ -L "$SCRIPT_PATH" ]]; do
+  LINK_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+  SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+  [[ "$SCRIPT_PATH" != /* ]] && SCRIPT_PATH="$LINK_DIR/$SCRIPT_PATH"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+BUNDLED_APP="$(cd -P "$SCRIPT_DIR/../.." 2>/dev/null && pwd || true)"
+
+APP_PATH=""
+if [[ "$BUNDLED_APP" == *.app && -d "$BUNDLED_APP" ]]; then
+  APP_PATH="$BUNDLED_APP"
+elif [[ -d "/Applications/Diver.app" ]]; then
+  APP_PATH="/Applications/Diver.app"
+elif [[ -d "$HOME/Applications/Diver.app" ]]; then
+  APP_PATH="$HOME/Applications/Diver.app"
+fi
+
+if [[ -n "$APP_PATH" ]]; then
+  open -a "$APP_PATH" "${TARGETS[@]}"
+else
+  open -a "Diver" "${TARGETS[@]}"
+fi

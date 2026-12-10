@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-0.2.1-alpha}"
+VERSION="${1:-0.2.2-beta}"
 DIST_DIR="$ROOT_DIR/dist"
 APP_DIR="$DIST_DIR/Diver.app"
 ZIP_PATH="$DIST_DIR/Diver-v${VERSION}-macOS-arm64.zip"
@@ -30,6 +30,8 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources/Assets"
 cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/Diver"
 cp "$ROOT_DIR/Assets/Diver.icns" "$APP_DIR/Contents/Resources/Diver.icns"
 cp "$ROOT_DIR"/Assets/DiverIcon*.png "$APP_DIR/Contents/Resources/Assets/"
+cp "$ROOT_DIR/Scripts/diver" "$APP_DIR/Contents/Resources/diver"
+chmod +x "$APP_DIR/Contents/Resources/diver"
 
 cat > "$APP_DIR/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -62,6 +64,27 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>Diver needs access to your Desktop folder to browse and manage your files.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>Diver needs access to your Documents folder to browse and manage your files.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>Diver needs access to your Downloads folder to browse and manage your files.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>Diver needs access to removable volumes to browse and manage files on external drives.</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Folder</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.folder</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 EOF
