@@ -5,7 +5,7 @@
 <h1 align="center">Diver</h1>
 
 <p align="center">
-  <strong>A fast, native macOS file manager with Hyprland Dwindle / Niri Scroll / Float tiling, inline media preview, and Ghostty-style craft.</strong>
+  <strong>A fast, native macOS file manager with Hyprland Dwindle &amp; Niri Scroll tiling, inline media preview, and plain-text config.</strong>
 </p>
 
 <p align="center">
@@ -25,41 +25,26 @@
   <em>Dwindle BSP auto-tiling with the Eldritch theme</em>
 </p>
 
-<p align="center">
-  <img src="Assets/Screenshots/diver-float-rose-pine.png" alt="Diver in Float mode with the Rosé Pine theme" width="100%" />
-  <br />
-  <em>Float mode with overlapping spaces and the Rosé Pine theme</em>
-</p>
-
 ---
 
-## Why Diver?
+## Why I built Diver
 
-macOS Finder hasn't meaningfully evolved in years, and most third-party replacements feel like bloated legacy clones. Meanwhile, modern desktop tools — **GNOME Nautilus**, **Hyprland**, **Niri**, **TUIOS**, **Ghostty**, and **Rex** — proved that daily tools can be fast, keyboard-first, beautifully themed, and genuinely fun to use.
+I use tiling window managers on Linux. On my Mac I wanted the same sense of place when moving files between folders. Diver keeps both ends of a move visible, with a split layout for comparing folders and a scrolling layout for following a longer path.
 
-**Diver** brings that philosophy to macOS as a **100% native Swift / SwiftUI + AppKit** file manager:
-
-- **Zero Electron, zero web views** — instant startup and native macOS performance.
-- **Built-in workspace tiling** — split folders in a true **Hyprland Dwindle** spiral, slide through a **Niri-style Scroll** strip, or arrange **Floating** panes.
-- **Crafted to match your setup** — 8 curated dark & light themes, 4 text-free Dock app icons, translucent window opacity, and a clean `~/.config/diver/config` file you can hot-reload live.
-
-> **Note:** Diver is currently in **Beta (`v0.2.2-beta`)**. Core navigation, tiling, media preview, and file operations work great for daily testing, and feedback or feature requests are always welcome!
-
----
+[Project notes by mumeez](https://mumeez.org/diver) · [All projects](https://mumeez.org/)
 
 ## Features
 
 ### Window & Space Management
 - **Dwindle Mode:** True Hyprland-style spiral BSP auto-tiling (`H → V → H → V`) with draggable split handles and `⌘J` split-direction toggling.
 - **Scroll Mode:** Niri-style horizontal strip that auto-scrolls to your focused space, with `⌘-` / `⌘=` column width controls.
-- **Float Mode:** Free-floating draggable and resizable spaces with click-to-front z-ordering.
 - **Zoom Active Space (`⌘⇧↩`):** Temporarily maximize any tiled space to 100%, then restore your exact split tree.
 - **Configurable Startup Spaces:** Open 1, 2, 3, or 4 spaces automatically on launch.
 
 ### Preview, Thumbnails & QuickLook
 - **Inline Preview Inspector (`⌘⇧P`):**
   - **Images:** Full-aspect preview with pixel dimensions and metadata.
-  - **Video Playback:** Highlight any `.mp4`, `.mov`, `.m4v`, `.mkv`, `.avi`, or `.webm` to play, pause, and scrub right inside the preview pane via native `AVKit`.
+  - **Video Playback:** Play, pause, and scrub `.mp4`, `.mov`, and `.m4v` natively inside the preview pane via `AVKit` (other container extensions such as `.mkv`, `.avi`, and `.webm` depend on installed macOS media codecs).
   - **PDFs & Code/Text:** First-page PDF preview with page count, plus monospaced code/config snippets.
 - **Real Grid Thumbnails:** Async `QLThumbnailGenerator` thumbnails for images, videos, and PDFs.
 - **Native QuickLook (`Space`):** Instant macOS QuickLook modal synced to your selection.
@@ -73,13 +58,13 @@ macOS Finder hasn't meaningfully evolved in years, and most third-party replacem
 - **Live Directory Watching & CLI Launcher:** Automatically refreshes panes on external changes, and includes a `diver` CLI launcher (`diver .` or `diver ~/Downloads`).
 - **Command Palette & Fuzzy Jump (`⌘K`):** Jump to subfolders, recent/pinned directories, switch themes, or run any action from one fast overlay.
 
-### Themes, Icons & Ghostty-Style Config
+### Themes, Icons & Plain-Text Config
 - **8 Curated Themes:**
-  - *Dark (5):* Abyssal Diver (default), Eldritch, Catppuccin Mocha, Rosé Pine, Vesper.
+  - *Dark (5):* Abyssal Diver (default), Eldritch, Catppuccin Mocha, Rosé Pine, E-Ink Night.
   - *Light (3):* Abyssal Daylight, Rosé Pine Dawn, Catppuccin Latte.
-- **4 Text-Free App Icons** (switchable live in **Settings → App Icon**):
-  - Diver Mask · Dark (default), Diver Mask · Light, Swan Dive · Eldritch, Scuba Helmet · Abyssal.
-- **Ghostty-Style Config (`~/.config/diver/config`):** Human-readable `key = value` config with live hot-reload (`⌘⇧,`) and a full GUI **Settings** panel (`⌘,`).
+- **5 Text-Free App Icons** (switchable live in **Settings → App Icon**):
+  - Diver Mask · Dark (default), Diver Mask · Light, Swan Dive · Eldritch, Scuba Helmet · Abyssal, Lookout · Scuba.
+- **Plain-Text Config (`~/.config/diver/config`):** Human-readable `key = value` config with live hot-reload (`⌘⇧,`) and a full GUI **Settings** panel (`⌘,`).
 
 ---
 
@@ -130,15 +115,18 @@ This builds a release binary, bundles `dist/Diver.app` with all icons, and outpu
 | Shortcut | Action |
 |---|---|
 | `⌘K` | Command Palette & Fuzzy Jump |
+| `⌘F` | Filter Current Space |
 | `⌘,` | Open Settings |
 | `⌘⇧,` | Hot-Reload `~/.config/diver/config` |
 | `⌘\` | Add Space |
 | `⌘J` | Toggle Split Direction (Dwindle) |
 | `⌘⇧↩` | Zoom / Unzoom Active Space |
-| `⌘⇧M` | Cycle Dwindle / Scroll / Float |
+| `⌘⇧M` | Cycle Dwindle / Scroll |
 | `⌘-` / `⌘=` | Narrow / Widen Column (Scroll Mode) |
 | `⌘W` | Close Active Space (or Window on Last Space) |
 | `⌘⇧[` / `⌘⇧]` | Previous / Next Space |
+| `⌘⌥←/→/↑/↓` | Focus Pane Directionally |
+| `⌘⌥⇧←/→/↑/↓` | Move / Swap Pane Directionally |
 | `⌘[` / `⌘]` | Back / Forward |
 | `⌘↑` or `⌫` | Enclosing Folder |
 | `⌘L` | Edit Path Bar |
@@ -146,8 +134,9 @@ This builds a release binary, bundles `dist/Diver.app` with all icons, and outpu
 | `⌘⇧P` | Toggle Preview Inspector |
 | `⌘⇧.` | Toggle Hidden Files (Dotfiles) |
 | `Space` | Native QuickLook Preview |
-| `F2` | Rename Selected Item |
+| `F2` | Rename Selected Item (optional `Return` via config) |
 | `⌘O` / `⌘↓` | Open Selected Item |
+| `⌘D` | Duplicate Selected Items |
 | `⌘Z` / `⌘⇧Z` | Undo / Redo File Operation |
 | `⌘C` / `⌘X` / `⌘V` | Copy / Cut / Paste |
 | `⌘⌥V` | Move Copied Items Here (Finder Style) |
@@ -183,19 +172,17 @@ terminal = Ghostty
 
 ---
 
-## Requesting Features & Reporting Bugs
+## Project notes
 
-Since Diver is in **Beta**, your feedback directly shapes what gets built next:
-- **Found a bug?** Open a [**Bug Report**](https://github.com/mumeez/Diver/issues/new?template=bug_report.yml).
-- **Want a feature or theme?** Open a [**Feature Request**](https://github.com/mumeez/Diver/issues/new?template=feature_request.yml).
-- **Track progress:** Check the [**Issues**](https://github.com/mumeez/Diver/issues) tab to see what's planned and upvote ideas with a 👍.
+This is a personal project. The source is here for anyone curious about the design. The working tree can differ from the latest downloadable beta.
 
----
+### On `main` (since `v0.2.2-beta`)
+
+Use **Workspaces → Save Workspace** to remember folders, splits, view modes and the focused pane. Reopen a layout by name. Replacing a file overwrites its contents permanently. Use **Keep Both** for anything you may need later.
 
 ## Roadmap
 
-- [ ] Apple-notarized `.app` bundle & Homebrew Cask (`brew install --cask diver`)
-- [ ] Named Workspaces / Tabs (`1`–`9`) with independent Dwindle trees
+- [x] Named layouts from **Workspaces → Save Workspace** (local to this Mac)
 - [ ] Session save & restore (`restore-session = true`)
 - [x] CLI launcher (`diver .` / `diver ~/Downloads`)
 - [x] Async file operations with conflict resolution & undo/redo (`⌘Z` / `⌘⇧Z`)
@@ -208,4 +195,4 @@ Since Diver is in **Beta**, your feedback directly shapes what gets built next:
 
 MIT © [mumeez](https://github.com/mumeez)
 
-<sub>Created by [@mumeez](https://github.com/mumeez) with collaborative engineering from Gemini Neon. Also check out sibling app [Seeker](https://github.com/mumeez/Seeker).</sub>
+<sub>Created by [@mumeez](https://github.com/mumeez) with collaborative engineering from Gemini Neon and ChatGPT. Also check out sibling app [Seeker](https://github.com/mumeez/Seeker).</sub>

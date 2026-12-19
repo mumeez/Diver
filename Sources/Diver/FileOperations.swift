@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import UniformTypeIdentifiers
 import SwiftUI
@@ -241,23 +242,18 @@ extension FileOps {
 
                 do {
                     if shouldReplace {
-                        if copy {
-                            let tempTarget = destinationDir.appendingPathComponent(".\(UUID().uuidString).diver-copy-tmp")
-                            try fm.copyItem(at: source, to: tempTarget)
-                            do {
-                                _ = try fm.replaceItemAt(target, withItemAt: tempTarget)
-                            } catch {
-                                try? fm.removeItem(at: target)
-                                try fm.moveItem(at: tempTarget, to: target)
-                            }
-                        } else {
-                            do {
-                                _ = try fm.replaceItemAt(target, withItemAt: source)
-                            } catch {
-                                try fm.removeItem(at: target)
-                                try fm.moveItem(at: source, to: target)
+                        // Stage copies beside the target. rename commits in one operation or
+                        // leaves the destination intact (including on cross-volume failure).
+                        let staged = destinationDir.appendingPathComponent(".\(UUID().uuidString).diver-copy-tmp")
+                        defer { if copy { try? fm.removeItem(at: staged) } }
+                        if copy { try fm.copyItem(at: source, to: staged) }
+                        let incoming = copy ? staged : source
+                        let status = incoming.withUnsafeFileSystemRepresentation { from in
+                            target.withUnsafeFileSystemRepresentation { to in
+                                Darwin.rename(from!, to!)
                             }
                         }
+                        if status != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
                     } else {
                         if copy {
                             try fm.copyItem(at: source, to: target)

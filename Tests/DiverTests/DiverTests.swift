@@ -115,6 +115,18 @@ struct ConfigTests {
         #expect(!output.contains("\nterminal = Evil"))
         #expect(!output.contains("\nshow-hidden = true\n#"))
     }
+    @Test("Config gracefully falls back from removed float layout-mode to dwindle")
+    func legacyFloatLayoutFallback() {
+        let cfg = DiverConfig.parse("layout-mode = float\n")
+        #expect(cfg.layoutModeKey == "dwindle")
+        #expect(DiverConfig.layoutMode(from: cfg.layoutModeKey) == .tile)
+        #expect(DiverConfig.layoutMode(from: "float") == .tile)
+        #expect(DiverConfig.layoutMode(from: "FLOAT") == .tile)
+        #expect(DiverConfig.layoutMode(from: "dwindle") == .tile)
+        #expect(DiverConfig.layoutMode(from: "tile") == .tile)
+        #expect(DiverConfig.layoutMode(from: "scroll") == .scroll)
+        #expect(LayoutMode.allCases == [.tile, .scroll])
+    }
 }
 
 @Suite("TilingEngine Tree Operations")
@@ -213,34 +225,6 @@ struct TilingEngineTests {
         #expect(p3.scrollWidth == 960)
         store.setScrollWidth(for: p3.id, width: 620)
         #expect(p3.scrollWidth == 620)
-    }
-
-    @Test("Float window move and edge/corner resize clamp cleanly to workspace bounds")
-    func floatMoveAndResizeClamping() {
-        let workspace = CGSize(width: 1000, height: 700)
-        let start = CGRect(x: 100, y: 80, width: 400, height: 300)
-
-        // Move clamping to workspace bounds
-        let movedNeg = PaneState.movedFloatFrame(start: start, translation: CGSize(width: -500, height: -500), workspaceSize: workspace)
-        #expect(movedNeg.origin == CGPoint(x: 0, y: 0))
-        let movedFar = PaneState.movedFloatFrame(start: start, translation: CGSize(width: 2000, height: 2000), workspaceSize: workspace)
-        #expect(movedFar.origin == CGPoint(x: 920, y: 660))
-
-        // Left-edge resize preserves rightEdge and enforces minWidth (280)
-        let leftShrunk = PaneState.resizedFloatFrame(start: start, edge: .left, translation: CGSize(width: 300, height: 0), workspaceSize: workspace)
-        #expect(leftShrunk.maxX == start.maxX)
-        #expect(leftShrunk.width == 280)
-
-        // Bottom-right resize clamps to workspace edge
-        let brExpanded = PaneState.resizedFloatFrame(start: start, edge: .bottomRight, translation: CGSize(width: 900, height: 900), workspaceSize: workspace)
-        #expect(brExpanded.maxX == 1000)
-        #expect(brExpanded.maxY == 700)
-
-        // Bottom-left resize adjusts both x/width and height
-        let bl = PaneState.resizedFloatFrame(start: start, edge: .bottomLeft, translation: CGSize(width: -50, height: 60), workspaceSize: workspace)
-        #expect(bl.origin.x == 50)
-        #expect(bl.width == 450)
-        #expect(bl.height == 360)
     }
 }
 
@@ -462,7 +446,7 @@ struct FileOperationsTests {
         #expect(!stack.canRedo)
     }
 
-    @Test("Config parses return-key-renames and AppIconVariant exposes final 4 icons with migration")
+    @Test("Config parses return-key-renames and AppIconVariant exposes five icons with migration")
     func configAndAppIcons() {
         let cfg = DiverConfig.parse("return-key-renames = true\n")
         #expect(cfg.returnKeyRenames == true)
@@ -470,7 +454,8 @@ struct FileOperationsTests {
         #expect(DiverConfig().appIconKey == "mask-dark")
 
         let iconIDs = AppIconVariant.allCases.map(\.rawValue)
-        #expect(iconIDs == ["mask-dark", "mask-light", "swan-eldritch", "helmet-abyssal"])
+        #expect(iconIDs == ["lookout-scuba", "mask-dark", "mask-light", "swan-eldritch", "helmet-abyssal"])
+        #expect(AppIconVariant.find(id: "lookout-scuba") == .lookout)
         #expect(AppIconVariant.find(id: "swan-ocean") == .swanEldritch)
         #expect(AppIconVariant.find(id: "helmet-coral") == .helmetAbyssal)
         #expect(AppIconVariant.find(id: "mask-dark") == .maskDark)
@@ -487,11 +472,12 @@ struct FileOperationsTests {
         #expect(DiverTheme.find(id: "dracula")?.id == "eldritch")
         #expect(DiverTheme.find(id: "tokyo-night")?.id == "abyssal-diver")
         #expect(DiverTheme.find(id: "nord")?.id == "abyssal-diver")
-        #expect(DiverTheme.find(id: "kanagawa")?.id == "vesper")
-        #expect(DiverTheme.find(id: "kanagawa-wave")?.id == "vesper")
-        #expect(DiverTheme.find(id: "everforest")?.id == "vesper")
-        #expect(DiverTheme.find(id: "gruvbox-dark")?.id == "vesper")
-        #expect(DiverTheme.find(id: "oxocarbon")?.id == "vesper")
+        #expect(DiverTheme.find(id: "vesper")?.id == "eink-night")
+        #expect(DiverTheme.find(id: "kanagawa")?.id == "eink-night")
+        #expect(DiverTheme.find(id: "kanagawa-wave")?.id == "eink-night")
+        #expect(DiverTheme.find(id: "everforest")?.id == "eink-night")
+        #expect(DiverTheme.find(id: "gruvbox-dark")?.id == "eink-night")
+        #expect(DiverTheme.find(id: "oxocarbon")?.id == "eink-night")
         #expect(DiverTheme.find(id: "tokyo-night-day")?.id == "abyssal-daylight")
         #expect(DiverTheme.find(id: "gruvbox-light")?.id == "rose-pine-dawn")
         #expect(DiverTheme.find(id: "nonexistent-theme") == nil)

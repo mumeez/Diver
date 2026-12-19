@@ -11,6 +11,7 @@ enum IconStyle: String, CaseIterable, Identifiable {
 }
 
 enum AppIconVariant: String, CaseIterable, Identifiable {
+    case lookout = "lookout-scuba"
     case maskDark = "mask-dark"
     case maskLight = "mask-light"
     case swanEldritch = "swan-eldritch"
@@ -20,6 +21,7 @@ enum AppIconVariant: String, CaseIterable, Identifiable {
 
     var name: String {
         switch self {
+        case .lookout: return "Lookout · Scuba"
         case .maskDark: return "Diver Mask · Dark"
         case .maskLight: return "Diver Mask · Light"
         case .swanEldritch: return "Swan Dive · Eldritch"
@@ -29,6 +31,7 @@ enum AppIconVariant: String, CaseIterable, Identifiable {
 
     var fileName: String {
         switch self {
+        case .lookout: return "DiverIcon-Lookout.png"
         case .maskDark: return "DiverIcon-MaskDark.png"
         case .maskLight: return "DiverIcon-MaskLight.png"
         case .swanEldritch: return "DiverIcon-Eldritch.png"
@@ -65,6 +68,20 @@ enum AppIconVariant: String, CaseIterable, Identifiable {
         DispatchQueue.main.async {
             guard let url = self.imageURL(), let img = NSImage(contentsOf: url) else { return }
             NSApp?.applicationIconImage = img
+            // Finder supplies the Dock tile after quit. Never modify signed resources.
+            let bundle = Bundle.main.bundleURL.resolvingSymlinksInPath()
+            guard bundle.pathExtension == "app", bundle.path.hasPrefix("/Applications/") ||
+                    bundle.path.hasPrefix(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").resolvingSymlinksInPath().path + "/") else { return }
+            let defaults = UserDefaults.standard
+            let key = "finderIconVariant"
+            let custom = bundle.appendingPathComponent("Icon\r")
+            if defaults.string(forKey: key) == self.rawValue,
+               FileManager.default.fileExists(atPath: custom.path) { return }
+            if NSWorkspace.shared.setIcon(img, forFile: bundle.path, options: []) {
+                defaults.set(self.rawValue, forKey: key)
+            } else {
+                NSLog("Could not persist Finder icon for %@", bundle.lastPathComponent)
+            }
         }
     }
 }
@@ -125,7 +142,7 @@ struct DiverTheme: Identifiable, Hashable {
         textPrimary: Color(hex: "#E6F4FF"),
         textSecondary: Color(hex: "#7FA1C9"),
         accent: Color(hex: "#37F499"),
-        folderAccent: Color(hex: "#22D3EE"),
+        folderAccent: Color(hex: "#88B8D0"),
         selection: Color(hex: "#22D3EE").opacity(0.20)
     )
 
@@ -171,18 +188,18 @@ struct DiverTheme: Identifiable, Hashable {
         selection: Color(hex: "#EBBCBA").opacity(0.18)
     )
 
-    static let vesper = DiverTheme(
-        id: "vesper",
-        name: "Vesper",
-        background: Color(hex: "#0E0E0E"),
-        surface: Color(hex: "#191919"),
-        sidebar: Color(hex: "#090909"),
-        border: Color(hex: "#282828"),
-        textPrimary: Color(hex: "#F0F0F0"),
-        textSecondary: Color(hex: "#8B8B8B"),
-        accent: Color(hex: "#FFC799"),
-        folderAccent: Color(hex: "#99FFE4"),
-        selection: Color(hex: "#FFC799").opacity(0.20)
+    static let einkNight = DiverTheme(
+        id: "eink-night",
+        name: "E-Ink Night",
+        background: Color(hex: "#1A1B19"),
+        surface: Color(hex: "#242522"),
+        sidebar: Color(hex: "#141513"),
+        border: Color(hex: "#32342F"),
+        textPrimary: Color(hex: "#D2D0C8"),
+        textSecondary: Color(hex: "#919088"),
+        accent: Color(hex: "#C8B99B"),
+        folderAccent: Color(hex: "#A9B8A3"),
+        selection: Color(hex: "#C8B99B").opacity(0.18)
     )
 
     static let abyssalDaylight = DiverTheme(
@@ -235,7 +252,7 @@ struct DiverTheme: Identifiable, Hashable {
         .eldritch,
         .catppuccinMocha,
         .rosePine,
-        .vesper,
+        .einkNight,
         .abyssalDaylight,
         .rosePineDawn,
         .catppuccinLatte
@@ -255,10 +272,10 @@ struct DiverTheme: Identifiable, Hashable {
             return .eldritch
         case "tokyo-night", "tokyo night", "nord":
             return .abyssalDiver
-        case "kanagawa", "kanagawa-wave", "kanagawa wave",
+        case "vesper", "kanagawa", "kanagawa-wave", "kanagawa wave",
              "everforest", "everforest-dark", "everforest dark",
              "gruvbox-dark", "gruvbox dark", "oxocarbon":
-            return .vesper
+            return .einkNight
         case "tokyo-night-day", "tokyo night day":
             return .abyssalDaylight
         case "gruvbox-light", "gruvbox light":

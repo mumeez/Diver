@@ -162,7 +162,7 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 220)
+                    .frame(width: 160)
                     .onChange(of: store.layoutMode) { _, _ in store.saveConfig() }
                 }
 
@@ -462,13 +462,13 @@ struct SettingsView: View {
         ("⌘K", "Command Palette & Fuzzy Jump"),
         ("⌘,", "Open Settings"),
         ("⌘⇧,", "Hot-Reload ~/.config/diver/config"),
-        ("⌘\\", "Add Space (Dwindle / Scroll / Float)"),
+        ("⌘\\", "Add Space (Dwindle / Scroll)"),
         ("⌘J", "Toggle Split Direction (Dwindle)"),
         ("⌘⇧↩", "Zoom / Unzoom Active Space"),
-        ("⌘⇧M", "Cycle Dwindle / Scroll / Float"),
+        ("⌘⇧M", "Cycle Dwindle / Scroll"),
         ("⌘- / ⌘=", "Narrow / Widen Column (Scroll Mode)"),
         ("⌘W", "Close Active Space (or Window on Last Space)"),
-        ("⌘⌥← / → / ↑ / ↓", "Focus Adjacent Space (Dwindle / Scroll / Float)"),
+        ("⌘⌥← / → / ↑ / ↓", "Focus Adjacent Space (Dwindle / Scroll)"),
         ("⌘⌥⇧← / → / ↑ / ↓", "Move / Swap Space with Neighbor"),
         ("⌘⇧[ / ]", "Previous / Next Space"),
         ("⌘[ / ]", "Back / Forward"),

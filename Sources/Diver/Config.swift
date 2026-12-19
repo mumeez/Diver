@@ -1,6 +1,8 @@
 import Foundation
+import os
 
 struct DiverConfig {
+    private static let logger = Logger(subsystem: "com.mumeez.diver", category: "config")
     var themeID: String = DiverTheme.abyssalDiver.id
     var iconStyleKey: String = "tinted"
     var iconSize: CGFloat = 48
@@ -57,7 +59,13 @@ struct DiverConfig {
             case "app-icon":
                 config.appIconKey = value.lowercased()
             case "layout-mode":
-                config.layoutModeKey = value.lowercased()
+                let normalized = value.lowercased()
+                if normalized == "float" {
+                    Self.logger.warning("Config 'layout-mode = float' is no longer supported; falling back to 'dwindle'.")
+                    config.layoutModeKey = "dwindle"
+                } else {
+                    config.layoutModeKey = normalized
+                }
             case "default-view-mode":
                 config.defaultViewModeKey = value.lowercased()
             case "startup-spaces":
@@ -186,9 +194,15 @@ struct DiverConfig {
 
     static func layoutMode(from key: String) -> LayoutMode {
         switch key.lowercased() {
-        case "scroll": return .scroll
-        case "float": return .float
-        default: return .tile
+        case "scroll":
+            return .scroll
+        case "dwindle", "tile":
+            return .tile
+        case "float":
+            Self.logger.warning("Config 'layout-mode = float' is no longer supported; falling back to 'dwindle'.")
+            return .tile
+        default:
+            return .tile
         }
     }
 

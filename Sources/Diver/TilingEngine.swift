@@ -5,7 +5,6 @@ import AppKit
 enum LayoutMode: String, CaseIterable, Identifiable {
     case tile = "Dwindle"
     case scroll = "Scroll"
-    case float = "Float"
 
     var id: String { rawValue }
 
@@ -13,7 +12,6 @@ enum LayoutMode: String, CaseIterable, Identifiable {
         switch self {
         case .tile: return "square.split.2x2"
         case .scroll: return "rectangle.split.3x1"
-        case .float: return "macwindow.on.rectangle"
         }
     }
 
@@ -57,14 +55,6 @@ enum ViewMode: String, CaseIterable {
     case list
 }
 
-enum FloatResizeEdge: CaseIterable {
-    case left
-    case right
-    case bottom
-    case bottomLeft
-    case bottomRight
-}
-
 @Observable
 final class PaneState: Identifiable {
     let id = UUID()
@@ -80,8 +70,6 @@ final class PaneState: Identifiable {
     var viewMode: ViewMode = .grid
     var searchQuery: String = ""
 
-    var floatFrame: CGRect
-    var zIndex: Double
     var scrollWidth: CGFloat = 460
 
     @ObservationIgnored private let watcher = DirectoryWatcher()
@@ -94,15 +82,11 @@ final class PaneState: Identifiable {
         url: URL,
         showHidden: Bool = false,
         sortBy: SortOrder = .name,
-        ascending: Bool = true,
-        floatFrame: CGRect = CGRect(x: 36, y: 36, width: 520, height: 420),
-        zIndex: Double = 1
+        ascending: Bool = true
     ) {
         self.currentURL = url
         self.history = [url]
         self.historyIndex = 0
-        self.floatFrame = floatFrame
-        self.zIndex = zIndex
         reload(showHidden: showHidden, sortBy: sortBy, ascending: ascending)
     }
 
@@ -385,54 +369,6 @@ final class PaneState: Identifiable {
     func stopWatching() {
         watcher.stop()
     }
-
-    static func movedFloatFrame(
-        start: CGRect,
-        translation: CGSize,
-        workspaceSize: CGSize
-    ) -> CGRect {
-        let maxX = max(0, workspaceSize.width - 80)
-        let maxY = max(0, workspaceSize.height - 40)
-        let nextX = min(max(0, start.origin.x + translation.width), maxX)
-        let nextY = min(max(0, start.origin.y + translation.height), maxY)
-        return CGRect(x: nextX, y: nextY, width: start.width, height: start.height)
-    }
-
-    static func resizedFloatFrame(
-        start: CGRect,
-        edge: FloatResizeEdge,
-        translation: CGSize,
-        workspaceSize: CGSize,
-        minSize: CGSize = CGSize(width: 280, height: 220)
-    ) -> CGRect {
-        var x = start.origin.x
-        let y = start.origin.y
-        var w = start.size.width
-        var h = start.size.height
-
-        switch edge {
-        case .right, .bottomRight:
-            let maxW = max(minSize.width, workspaceSize.width - x)
-            w = min(max(minSize.width, start.width + translation.width), maxW)
-        case .left, .bottomLeft:
-            let rightEdge = start.maxX
-            let clampedX = min(max(0, start.origin.x + translation.width), rightEdge - minSize.width)
-            x = clampedX
-            w = rightEdge - clampedX
-        case .bottom:
-            break
-        }
-
-        switch edge {
-        case .bottom, .bottomRight, .bottomLeft:
-            let maxH = max(minSize.height, workspaceSize.height - y)
-            h = min(max(minSize.height, start.height + translation.height), maxH)
-        case .left, .right:
-            break
-        }
-
-        return CGRect(x: x, y: y, width: w, height: h)
-    }
 }
 
 indirect enum TileNode: Identifiable {
@@ -613,7 +549,6 @@ final class DiverStore {
     var zoomedPaneID: UUID?
     var paneSizes: [UUID: CGSize] = [:]
     var layoutMode: LayoutMode
-    private var topZIndex: Double = 1
 
     var theme: DiverTheme
     var appIcon: AppIconVariant
@@ -637,6 +572,8 @@ final class DiverStore {
     var focusFilterTrigger: Int = 0
     var showCommandPalette: Bool = false
     var showSettings: Bool = false
+    var showWelcomeAnnouncement: Bool = false
+
     var renamingURL: URL?
     var renamingPaneID: UUID?
     var renameDraft: String = ""
@@ -705,7 +642,7 @@ final class DiverStore {
         self.focusedPaneID = initialPane.id
         self.recentDirectories = [startURL]
 
-        // Spawn configured startup spaces (1..4) in Dwindle / Scroll / Float!
+        // Spawn configured startup spaces (1..4) in Dwindle / Scroll!
         if self.startupSpaces > 1 {
             for _ in 1..<self.startupSpaces {
                 self.addSpace()
@@ -911,12 +848,27 @@ final class DiverStore {
         }
     }
 
+    func restoreWorkspace(_ workspace: SavedWorkspace) {
+        guard activeOperationTask == nil, renamingURL == nil else {
+            showToast("Finish the current file operation first", isError: true)
+            return
+        }
+        var focus: UUID?
+        let restored = workspace.tree.build(focus: &focus) { url in
+            PaneState(url: url, showHidden: showHiddenFiles, sortBy: sortOrder, ascending: sortAscending)
+        }
+        root.allPanes.forEach { $0.stopWatching() }
+        paneSizes.removeAll()
+        isEditingPath = false
+        zoomedPaneID = nil
+        layoutMode = LayoutMode(rawValue: workspace.layout) ?? .tile
+        root = restored
+        focusedPaneID = focus ?? restored.allPanes[0].id
+        showToast("Opened " + workspace.name)
+    }
+
     func focusPane(_ id: UUID) {
         focusedPaneID = id
-        if let pane = root.allPanes.first(where: { $0.id == id }) {
-            topZIndex += 1
-            pane.zIndex = topZIndex
-        }
     }
 
     func resolveNewSpaceURL(explicitURL: URL? = nil, from pane: PaneState? = nil) -> URL {
@@ -945,17 +897,11 @@ final class DiverStore {
             axis = .horizontal
         }
 
-        let offset = CGFloat((paneCount % 6) * 28)
-        let frame = CGRect(x: 36 + offset, y: 36 + offset, width: 520, height: 420)
-        topZIndex += 1
-
         let newPane = PaneState(
             url: targetURL,
             showHidden: showHiddenFiles,
             sortBy: sortOrder,
-            ascending: sortAscending,
-            floatFrame: frame,
-            zIndex: topZIndex
+            ascending: sortAscending
         )
         newPane.viewMode = defaultViewMode
         root = root.splitting(paneID: active.id, axis: axis, newPane: newPane)
@@ -1013,12 +959,7 @@ final class DiverStore {
             }
         }
 
-        let rects: [UUID: CGRect]
-        if layoutMode == .float {
-            rects = Dictionary(uniqueKeysWithValues: panes.map { ($0.id, $0.floatFrame) })
-        } else {
-            rects = root.layoutRects(in: CGRect(x: 0, y: 0, width: 1000, height: 1000))
-        }
+        let rects = root.layoutRects(in: CGRect(x: 0, y: 0, width: 1000, height: 1000))
 
         guard let src = rects[sourceID] else { return nil }
         let eps: CGFloat = 0.5
@@ -1078,19 +1019,8 @@ final class DiverStore {
         guard paneCount > 1,
               let targetID = neighborPaneID(from: focusedPaneID, direction: direction) else { return }
 
-        if layoutMode == .float {
-            let panes = root.allPanes
-            if let a = panes.first(where: { $0.id == focusedPaneID }),
-               let b = panes.first(where: { $0.id == targetID }) {
-                let tmp = a.floatFrame
-                a.floatFrame = b.floatFrame
-                b.floatFrame = tmp
-                focusPane(a.id)
-            }
-        } else {
-            root = root.swapping(paneID: focusedPaneID, with: targetID)
-            zoomedPaneID = nil
-        }
+        root = root.swapping(paneID: focusedPaneID, with: targetID)
+        zoomedPaneID = nil
     }
 
     func reloadAllPanes() {

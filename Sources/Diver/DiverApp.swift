@@ -118,6 +118,10 @@ struct DiverApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(after: .help) {
+                Button("What’s New in Diver…") { store.showWelcomeAnnouncement = true }
+            }
+            CommandMenu("Workspaces") { WorkspaceMenu(store: store) }
             CommandMenu("Diver") {
                 Button("Command Palette & Jump...") {
                     store.showCommandPalette.toggle()
@@ -141,7 +145,7 @@ struct DiverApp: App {
                 }
                 .keyboardShortcut("\\", modifiers: .command)
 
-                Button("Cycle Window Mode (Dwindle / Scroll / Float)") {
+                Button("Cycle Window Mode (Dwindle / Scroll)") {
                     withAnimation(.spring(duration: 0.22)) { store.cycleLayoutMode() }
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
@@ -462,6 +466,11 @@ struct MainWindowView: View {
 
             if store.showSettings {
                 SettingsView(store: store)
+                    .transition(.opacity)
+            }
+
+            if store.showWelcomeAnnouncement {
+                WelcomeAnnouncementView(store: store)
                     .transition(.opacity)
             }
 
@@ -874,7 +883,7 @@ struct TopToolbarView: View {
             .fixedSize()
             .help("View Options (Sort, Hidden Files, Icons)")
 
-            // 7. Visible 3-segment Layout Mode control (Dwindle | Scroll | Float)
+            // 7. Visible 2-segment Layout Mode control (Dwindle | Scroll)
             HStack(spacing: 2) {
                 ForEach(LayoutMode.allCases) { mode in
                     let isActive = store.layoutMode == mode
@@ -1170,8 +1179,6 @@ struct WorkspaceView: View {
                     .padding(8)
             case .scroll:
                 ScrollWorkspaceView(store: store)
-            case .float:
-                FloatWorkspaceView(store: store)
             }
         }
     }
@@ -1212,221 +1219,6 @@ struct ScrollWorkspaceView: View {
                 withAnimation(.easeOut(duration: 0.2)) {
                     proxy.scrollTo(newID, anchor: .center)
                 }
-            }
-        }
-    }
-}
-
-struct FloatWorkspaceView: View {
-    @Bindable var store: DiverStore
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .topLeading) {
-                Color.clear
-                ForEach(store.root.allPanes) { pane in
-                    FloatingPaneWrapper(pane: pane, store: store, workspaceSize: geo.size)
-                        .zIndex(pane.zIndex)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-        }
-    }
-}
-
-private struct FloatResizeHandle: View {
-    let cursor: NSCursor
-    let onDrag: (CGSize) -> Void
-    let onDragEnd: () -> Void
-    @State private var isHovering = false
-
-    var body: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .onHover { hovering in
-                if hovering && !isHovering {
-                    isHovering = true
-                    cursor.push()
-                } else if !hovering && isHovering {
-                    isHovering = false
-                    NSCursor.pop()
-                }
-            }
-            .onDisappear {
-                if isHovering {
-                    isHovering = false
-                    NSCursor.pop()
-                }
-            }
-            .gesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { value in
-                        onDrag(value.translation)
-                    }
-                    .onEnded { _ in
-                        onDragEnd()
-                    }
-            )
-    }
-}
-
-struct FloatingPaneWrapper: View {
-    @Bindable var pane: PaneState
-    @Bindable var store: DiverStore
-    let workspaceSize: CGSize
-    @State private var dragStartFrame: CGRect?
-
-    private func withoutAnimation(_ updates: () -> Void) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            updates()
-        }
-    }
-
-    private func handleMove(translation: CGSize) {
-        let base: CGRect
-        if let existing = dragStartFrame {
-            base = existing
-        } else {
-            base = pane.floatFrame
-            dragStartFrame = base
-            withoutAnimation { store.focusPane(pane.id) }
-        }
-        withoutAnimation {
-            pane.floatFrame = PaneState.movedFloatFrame(
-                start: base,
-                translation: translation,
-                workspaceSize: workspaceSize
-            )
-        }
-    }
-
-    private func handleResize(edge: FloatResizeEdge, translation: CGSize) {
-        let base: CGRect
-        if let existing = dragStartFrame {
-            base = existing
-        } else {
-            base = pane.floatFrame
-            dragStartFrame = base
-            withoutAnimation { store.focusPane(pane.id) }
-        }
-        withoutAnimation {
-            pane.floatFrame = PaneState.resizedFloatFrame(
-                start: base,
-                edge: edge,
-                translation: translation,
-                workspaceSize: workspaceSize
-            )
-        }
-    }
-
-    var body: some View {
-        let frame = pane.floatFrame
-
-        ZStack {
-            FilePaneView(pane: pane, store: store)
-                .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
-
-            // Titlebar drag area (leaves trailing space for zoom/close buttons)
-            VStack {
-                Color.clear
-                    .frame(height: 28)
-                    .padding(.leading, 8)
-                    .padding(.trailing, 36)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                            .onChanged { value in
-                                handleMove(translation: value.translation)
-                            }
-                            .onEnded { _ in
-                                dragStartFrame = nil
-                            }
-                    )
-                Spacer()
-            }
-
-            // Left edge resize handle
-            HStack {
-                FloatResizeHandle(
-                    cursor: .resizeLeftRight,
-                    onDrag: { handleResize(edge: .left, translation: $0) },
-                    onDragEnd: { dragStartFrame = nil }
-                )
-                .frame(width: 7)
-                .padding(.top, 28)
-                .padding(.bottom, 14)
-                Spacer()
-            }
-
-            // Right edge resize handle
-            HStack {
-                Spacer()
-                FloatResizeHandle(
-                    cursor: .resizeLeftRight,
-                    onDrag: { handleResize(edge: .right, translation: $0) },
-                    onDragEnd: { dragStartFrame = nil }
-                )
-                .frame(width: 7)
-                .padding(.top, 28)
-                .padding(.bottom, 14)
-            }
-
-            // Bottom edge resize handle
-            VStack {
-                Spacer()
-                FloatResizeHandle(
-                    cursor: .resizeUpDown,
-                    onDrag: { handleResize(edge: .bottom, translation: $0) },
-                    onDragEnd: { dragStartFrame = nil }
-                )
-                .frame(height: 7)
-                .padding(.horizontal, 14)
-            }
-
-            // Bottom-left corner resize handle
-            VStack {
-                Spacer()
-                HStack {
-                    FloatResizeHandle(
-                        cursor: .crosshair,
-                        onDrag: { handleResize(edge: .bottomLeft, translation: $0) },
-                        onDragEnd: { dragStartFrame = nil }
-                    )
-                    .frame(width: 16, height: 16)
-                    Spacer()
-                }
-            }
-
-            // Bottom-right corner resize handle + subtle grip indicator
-            VStack {
-                Spacer()
-                HStack {
-                    Spacer()
-                    ZStack(alignment: .bottomTrailing) {
-                        FloatResizeHandle(
-                            cursor: .crosshair,
-                            onDrag: { handleResize(edge: .bottomRight, translation: $0) },
-                            onDragEnd: { dragStartFrame = nil }
-                        )
-                        .frame(width: 18, height: 18)
-
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(store.theme.textSecondary.opacity(0.65))
-                            .padding(5)
-                            .allowsHitTesting(false)
-                    }
-                }
-            }
-        }
-        .frame(width: max(280, frame.width), height: max(220, frame.height))
-        .offset(x: frame.origin.x, y: frame.origin.y)
-        .transaction { transaction in
-            if dragStartFrame != nil {
-                transaction.disablesAnimations = true
             }
         }
     }
@@ -1598,10 +1390,17 @@ struct FilePaneView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
+                if isFocused {
+                    Image(systemName: "scope")
+                        .foregroundStyle(store.theme.accent)
+                        .accessibilityLabel("Active pane")
+                }
                 Text(pane.currentURL.lastPathComponent.isEmpty ? "/" : pane.currentURL.lastPathComponent)
-                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(isFocused ? store.theme.textPrimary : store.theme.textSecondary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(pane.currentURL.path)
 
                 Spacer()
 
@@ -1635,6 +1434,7 @@ struct FilePaneView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
+            .background(isFocused ? store.theme.accent.opacity(0.10) : Color.clear)
             .background(store.theme.surface)
 
             GeometryReader { scrollGeo in
@@ -1647,6 +1447,33 @@ struct FilePaneView: View {
                                     store.focusPane(pane.id)
                                     pane.clearSelection()
                                 }
+                                // Marquee only on blank space, so file cells own their drags.
+                                .gesture(
+                                    DragGesture(minimumDistance: 6, coordinateSpace: .named(contentCoordinateSpace))
+                                        .onChanged { value in
+                                            if marqueeStart == nil {
+                                                store.focusPane(pane.id)
+                                                marqueeStart = value.startLocation
+                                                marqueeBaseSelection = pane.selectedIDs
+                                            }
+                                            marqueeCurrent = value.location
+                                            if let rect = marqueeRect {
+                                                let mods = NSEvent.modifierFlags
+                                                pane.applyMarqueeSelection(
+                                                    rect: rect,
+                                                    itemFrames: itemFrames,
+                                                    baseSelection: marqueeBaseSelection,
+                                                    additive: mods.contains(.shift),
+                                                    toggle: mods.contains(.command)
+                                                )
+                                            }
+                                        }
+                                        .onEnded { _ in
+                                            marqueeStart = nil
+                                            marqueeCurrent = nil
+                                            marqueeBaseSelection = []
+                                        }
+                                )
 
                             if let error = pane.loadError {
                                 VStack(spacing: 12) {
@@ -1703,7 +1530,7 @@ struct FilePaneView: View {
                                     Image(systemName: pane.searchQuery.isEmpty ? "folder" : "magnifyingglass")
                                         .font(.system(size: 26, weight: .light))
                                         .foregroundStyle(store.theme.textSecondary.opacity(0.6))
-                                    Text(pane.searchQuery.isEmpty ? "Empty Folder" : "No matches for \"\(pane.searchQuery)\"")
+                                    Text(isDropTargeted ? "Drop into " + pane.currentURL.lastPathComponent : pane.searchQuery.isEmpty ? "Empty Folder" : "No matches for \"\(pane.searchQuery)\"")
                                         .font(.callout)
                                         .foregroundStyle(store.theme.textSecondary)
                                     if !pane.searchQuery.isEmpty {
@@ -1753,32 +1580,7 @@ struct FilePaneView: View {
                         .onPreferenceChange(ItemFramePreferenceKey.self) { frames in
                             itemFrames = frames
                         }
-                        .gesture(
-                            DragGesture(minimumDistance: 6, coordinateSpace: .named(contentCoordinateSpace))
-                                .onChanged { value in
-                                    if marqueeStart == nil {
-                                        store.focusPane(pane.id)
-                                        marqueeStart = value.startLocation
-                                        marqueeBaseSelection = pane.selectedIDs
-                                    }
-                                    marqueeCurrent = value.location
-                                    if let rect = marqueeRect {
-                                        let mods = NSEvent.modifierFlags
-                                        pane.applyMarqueeSelection(
-                                            rect: rect,
-                                            itemFrames: itemFrames,
-                                            baseSelection: marqueeBaseSelection,
-                                            additive: mods.contains(.shift),
-                                            toggle: mods.contains(.command)
-                                        )
-                                    }
-                                }
-                                .onEnded { _ in
-                                    marqueeStart = nil
-                                    marqueeCurrent = nil
-                                    marqueeBaseSelection = []
-                                }
-                        )
+
                     }
                     .onChange(of: pane.lastSelectedURL) { _, newURL in
                         if let newURL, marqueeStart == nil {
@@ -1830,7 +1632,7 @@ struct FilePaneView: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(
                     isDropTargeted ? store.theme.folderAccent : (isFocused ? store.theme.accent : store.theme.border),
-                    lineWidth: isDropTargeted ? 1.5 : 1
+                    lineWidth: isDropTargeted ? 2.5 : (isFocused ? 1.75 : 1)
                 )
         )
         .onHover { hovering in
@@ -1899,7 +1701,7 @@ struct FileGridCell: View {
                     .onExitCommand { store.cancelRename() }
             } else {
                 Text(item.name)
-                    .font(.caption)
+                    .font(.system(size: 13))
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(isSelected ? store.theme.accent : store.theme.textPrimary)
@@ -2388,6 +2190,11 @@ struct FileConflictDialogView: View {
                         .foregroundStyle(theme.textPrimary)
                         .toggleStyle(.checkbox)
                 }
+
+                Text("Replace overwrites the destination. Undo cannot bring its old contents back. Choose Keep Both to preserve both copies.")
+                    .font(.callout)
+                    .foregroundStyle(theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 8) {
                     Button("Cancel") {
