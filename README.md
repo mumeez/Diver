@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Assets/DiverIcon-MaskDark.png" width="140" alt="Diver App Icon" />
+  <img src="Assets/DiverIcon-Lookout.png" width="140" alt="Diver App Icon" />
 </p>
 
 <h1 align="center">Diver</h1>
